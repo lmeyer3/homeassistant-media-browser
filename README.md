@@ -51,3 +51,7 @@ docker run --rm -v "$PWD:/work:ro" -w /work --entrypoint sh \
   ghcr.io/home-assistant/home-assistant:stable \
   -c "pip install -q pytest && python -m pytest -p no:cacheprovider"
 ```
+
+## License
+
+[MIT](LICENSE)
