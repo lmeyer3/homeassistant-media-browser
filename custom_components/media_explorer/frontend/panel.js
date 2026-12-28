@@ -12,6 +12,9 @@ const FEATURE_PLAY_MEDIA = 512;
 
 // Material Design Icons (Apache 2.0)
 const ICONS = {
+  delete: "M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z",
+  checkboxMultipleMarkedOutline: "M20,16V10H22V16A2,2 0 0,1 20,18H8C6.89,18 6,17.1 6,16V4C6,2.89 6.89,2 8,2H16V4H8V16H20M10.91,7.08L14,10.17L20.59,3.58L22,5L14,13L9.5,8.5L10.91,7.08M16,20V22H4A2,2 0 0,1 2,20V7H4V20H16Z",
+  check: "M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z",
   menu: "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z",
   magnify: "M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z",
   sortAscending: "M19 17H22L18 21L14 17H17V3H19M2 17H12V19H2M6 5V7H2V5M2 11H9V13H2V11Z",
@@ -71,6 +74,16 @@ const STRINGS = {
     playing: "Sent to {0}",
     playFailed: "Could not play: {0}",
     cannotShow: "Your browser cannot display this file.",
+    select: "Select files",
+    selected: "{0} selected",
+    selectAll: "Select all",
+    cancel: "Cancel",
+    delete: "Delete",
+    deleteOne: "Delete “{0}”?",
+    deleteMany: "Delete {0} files?",
+    deleteHint: "This cannot be undone.",
+    deleteFailed: "Could not delete {0}: {1}",
+    deleteManyFailed: "Could not delete {0} files: {1}",
   },
   de: {
     title: "Media Explorer",
@@ -108,6 +121,16 @@ const STRINGS = {
     playing: "An {0} gesendet",
     playFailed: "Wiedergabe fehlgeschlagen: {0}",
     cannotShow: "Dein Browser kann diese Datei nicht anzeigen.",
+    select: "Dateien auswählen",
+    selected: "{0} ausgewählt",
+    selectAll: "Alle auswählen",
+    cancel: "Abbrechen",
+    delete: "Löschen",
+    deleteOne: "„{0}“ löschen?",
+    deleteMany: "{0} Dateien löschen?",
+    deleteHint: "Das kann nicht rückgängig gemacht werden.",
+    deleteFailed: "{0} konnte nicht gelöscht werden: {1}",
+    deleteManyFailed: "{0} Dateien konnten nicht gelöscht werden: {1}",
   },
 };
 
@@ -188,6 +211,32 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; overscroll-behav
 .list .badge { right: 2px; bottom: 2px; padding: 1px; }
 .list .badge svg { width: 14px; height: 14px; }
 .folder .thumb { color: var(--primary-color); }
+.selection { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; flex: none;
+  border-bottom: 1px solid var(--divider-color); background: var(--card-background-color); }
+.selection .label { flex: 1; min-width: 100px; }
+.text-button { height: 38px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--divider-color); }
+.text-button:hover { background: rgba(127,127,127,.12); }
+.text-button.danger { background: var(--error-color, #db4437); border-color: transparent; color: #fff; }
+.text-button.danger:hover { filter: brightness(1.1); }
+.text-button:disabled { opacity: .4; cursor: default; filter: none; }
+.toggle { border: 1px solid var(--divider-color); border-radius: 8px; width: 38px; height: 38px; }
+.toggle[aria-pressed=true] { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+.mark { display: none; position: absolute; z-index: 1; left: 6px; top: 6px; width: 24px; height: 24px; border-radius: 50%;
+  place-items: center; border: 2px solid #fff; background: rgba(0,0,0,.4); color: #fff; }
+.mark svg { width: 16px; height: 16px; opacity: 0; }
+.selecting .mark { display: grid; }
+.selecting .folder { opacity: .4; }
+.item[aria-pressed=true] .mark { background: var(--primary-color); }
+.item[aria-pressed=true] .mark svg { opacity: 1; }
+.item[aria-pressed=true] { border-color: var(--primary-color); box-shadow: inset 0 0 0 2px var(--primary-color); }
+.list .mark { left: 2px; top: 2px; }
+dialog.confirm { width: min(420px, calc(100vw - 32px)); height: fit-content; margin: auto; padding: 24px; border-radius: 16px;
+  background: var(--card-background-color); color: var(--primary-text-color); }
+dialog.confirm[open] { display: block; }
+dialog.confirm::backdrop { background: rgba(0,0,0,.6); }
+.confirm h2 { margin: 0 0 8px; font-size: 18px; font-weight: 500; overflow-wrap: anywhere; }
+.confirm p { margin: 0 0 20px; color: var(--secondary-text-color); }
+.confirm div { display: flex; justify-content: flex-end; gap: 8px; }
 dialog { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
   background: #000; color: #fff; overflow: hidden; }
 dialog[open] { display: flex; flex-direction: column; }
@@ -357,6 +406,8 @@ class MediaExplorerPanel extends HTMLElement {
     this.recursive = false;
     this.items = [];
     this.visible = [];
+    this.selecting = false;
+    this.selected = new Set();
     this.request = 0;
     this.onPopState = () => {
       if (this.dialog?.open && !history.state?.mediaExplorerItem) this.hideViewer();
@@ -488,6 +539,21 @@ class MediaExplorerPanel extends HTMLElement {
     });
     this.recursiveLabel = el("label", { className: "check" }, this.recursiveInput, this.t("recursive"));
     this.count = el("span", { className: "count", role: "status" });
+    this.selectButton = iconButton("checkboxMultipleMarkedOutline", this.t("select"), () => this.setSelecting(!this.selecting), "icon toggle");
+    this.selectionLabel = el("span", { className: "label", role: "status" });
+    this.deleteSelectedButton = el(
+      "button",
+      { type: "button", className: "text-button danger", onclick: () => this.deleteSelected() },
+      this.t("delete"),
+    );
+    this.selectionBar = el(
+      "div",
+      { className: "selection", hidden: true },
+      this.selectionLabel,
+      el("button", { type: "button", className: "text-button", onclick: () => this.selectAll() }, this.t("selectAll")),
+      el("button", { type: "button", className: "text-button", onclick: () => this.setSelecting(false) }, this.t("cancel")),
+      this.deleteSelectedButton,
+    );
     this.content = el("main");
 
     this.shadowRoot.append(
@@ -502,11 +568,14 @@ class MediaExplorerPanel extends HTMLElement {
         el("div", { className: "group" }, this.gridButton, this.listButton),
         this.tileInput,
         this.recursiveLabel,
+        this.selectButton,
         this.count,
       ),
+      this.selectionBar,
       this.content,
     );
     this.buildViewer();
+    this.buildConfirm();
     this.updateMenu();
   }
 
@@ -539,6 +608,7 @@ class MediaExplorerPanel extends HTMLElement {
       this.renderCrumbs();
     }
     this.loaded = false;
+    this.setSelecting(false);
     this.count.textContent = "";
     this.showMessage(this.t("loading"));
     let folder;
@@ -641,13 +711,21 @@ class MediaExplorerPanel extends HTMLElement {
     this.listButton.setAttribute("aria-pressed", this.prefs.view === "list");
     this.tileInput.hidden = this.prefs.view !== "grid";
     this.recursiveLabel.hidden = !this.folder.local;
+    this.selectButton.hidden = !this.canDelete || !this.items.some((item) => item.type !== "folder");
   }
 
-  render() {
+  /** With keepPlace the list stays scrolled where it is. */
+  render(keepPlace = false) {
     if (!this.loaded) return;
+    const scrollTop = keepPlace ? this.content.scrollTop : 0;
+    const minimum = keepPlace ? this.content.querySelectorAll(".item").length : 0;
     this.renderCrumbs();
     this.renderControls();
     this.visible = this.computeVisible();
+    // Never keep something selected, and thus deletable, that is filtered out
+    const visibleIds = new Set(this.visible.map((item) => item.id));
+    for (const id of this.selected) if (!visibleIds.has(id)) this.selected.delete(id);
+    this.updateSelection();
     const total = this.visible.length;
     this.count.textContent = total === 1 ? this.t("item") : this.t("items", total.toLocaleString(this.locale));
     if (!total) {
@@ -659,14 +737,16 @@ class MediaExplorerPanel extends HTMLElement {
     this.more?.disconnect();
     this.loader = new ThumbnailLoader(this.content);
 
-    const list = el("div", { className: `items ${this.prefs.view}` });
+    const list = el("div", { className: `items ${this.prefs.view}${this.selecting ? " selecting" : ""}` });
+    this.list = list;
     const end = el("div");
     let shown = 0;
     const append = () => {
       list.append(...this.visible.slice(shown, shown + PAGE_SIZE).map((item) => this.renderItem(item)));
       shown += PAGE_SIZE;
     };
-    append();
+    do append();
+    while (shown < Math.min(minimum, total));
     this.more = new IntersectionObserver(
       ([entry]) => {
         if (!entry.isIntersecting) return;
@@ -682,13 +762,14 @@ class MediaExplorerPanel extends HTMLElement {
       ? el("p", { className: "note" }, this.t("truncated", this.items.length.toLocaleString(this.locale)))
       : null;
     this.content.replaceChildren(...[note, list, end].filter(Boolean));
-    this.content.scrollTop = 0;
+    this.content.scrollTop = scrollTop;
   }
 
   renderItem(item) {
     const isFolder = item.type === "folder";
     const thumb = el("div", { className: "thumb" }, icon({ folder: "folder", image: "image", video: "video", audio: "music" }[item.type] || "file"));
     if (item.type === "video") thumb.append(el("span", { className: "badge" }, icon("play")));
+    if (!isFolder) thumb.append(el("span", { className: "mark" }, icon("check")));
     if (item.thumbnail) {
       if (isFolder) thumb.classList.add("contain");
       const image = el("img", { alt: "", loading: "lazy", onerror: () => image.remove() });
@@ -702,7 +783,7 @@ class MediaExplorerPanel extends HTMLElement {
     const name = item.folder ? `${item.folder}/${item.title}` : item.title;
     const button = el(
       "button",
-      { type: "button", className: `item ${item.type}`, title: name, onclick: () => this.open(item) },
+      { type: "button", className: `item ${item.type}`, title: name, onclick: (ev) => this.activate(item, ev.shiftKey) },
       thumb,
       el(
         "div",
@@ -712,6 +793,8 @@ class MediaExplorerPanel extends HTMLElement {
         el("div", { className: "meta bytes" }, this.formatSize(item.size)),
       ),
     );
+    button.item = item;
+    this.markSelected(button);
     if (item.type === "video" && this.folder.local) {
       button.addEventListener("pointerenter", (ev) => ev.pointerType === "mouse" && this.startHover(item, thumb));
       button.addEventListener("pointerleave", () => this.stopHover());
@@ -735,6 +818,131 @@ class MediaExplorerPanel extends HTMLElement {
       unit++;
     }
     return `${value.toLocaleString(this.locale, { maximumFractionDigits: value < 10 && unit ? 1 : 0 })} ${units[unit]}`;
+  }
+
+  // -------------------------------------------------- Selecting and deleting
+
+  get canDelete() {
+    return Boolean(this.folder?.local && this._hass.user?.is_admin);
+  }
+
+  setSelecting(selecting) {
+    this.selecting = selecting;
+    this.selected.clear();
+    this.lastSelected = undefined;
+    this.list?.classList.toggle("selecting", selecting);
+    this.updateSelection();
+  }
+
+  activate(item, range) {
+    if (!this.selecting) {
+      this.open(item);
+      return;
+    }
+    if (item.type === "folder") return;
+    const from = this.visible.indexOf(this.lastSelected);
+    const to = this.visible.indexOf(item);
+    if (range && from >= 0) {
+      for (const other of this.visible.slice(Math.min(from, to), Math.max(from, to) + 1)) {
+        if (other.type !== "folder") this.selected.add(other.id);
+      }
+    } else if (!this.selected.delete(item.id)) this.selected.add(item.id);
+    this.lastSelected = item;
+    this.updateSelection();
+  }
+
+  selectAll() {
+    for (const item of this.visible) if (item.type !== "folder") this.selected.add(item.id);
+    this.updateSelection();
+  }
+
+  markSelected(button) {
+    if (this.selecting && button.item.type !== "folder") button.setAttribute("aria-pressed", this.selected.has(button.item.id));
+    else button.removeAttribute("aria-pressed");
+  }
+
+  updateSelection() {
+    this.selectButton.setAttribute("aria-pressed", this.selecting);
+    this.selectionBar.hidden = !this.selecting;
+    this.selectionLabel.textContent = this.t("selected", this.selected.size.toLocaleString(this.locale));
+    this.deleteSelectedButton.disabled = !this.selected.size || Boolean(this.deleting);
+    for (const button of this.list?.children || []) this.markSelected(button);
+  }
+
+  buildConfirm() {
+    this.confirmTitle = el("h2", { id: "confirm-title" });
+    this.confirmDialog = el(
+      "dialog",
+      { className: "confirm", "aria-labelledby": "confirm-title" },
+      this.confirmTitle,
+      el("p", {}, this.t("deleteHint")),
+      el(
+        "div",
+        {},
+        el("button", { type: "button", className: "text-button", onclick: () => this.confirmDialog.close("") }, this.t("cancel")),
+        el("button", { type: "button", className: "text-button danger", onclick: () => this.confirmDialog.close("yes") }, this.t("delete")),
+      ),
+    );
+    this.shadowRoot.append(this.confirmDialog);
+  }
+
+  confirmDelete(items) {
+    this.confirmTitle.textContent =
+      items.length === 1 ? this.t("deleteOne", items[0].title) : this.t("deleteMany", items.length.toLocaleString(this.locale));
+    this.confirmDialog.returnValue = "";
+    this.confirmDialog.showModal();
+    return new Promise((resolve) => {
+      this.confirmDialog.addEventListener("close", () => resolve(this.confirmDialog.returnValue === "yes"), { once: true });
+    });
+  }
+
+  /** Asks, deletes, and returns an error text if something is left over. */
+  async deleteItems(items) {
+    if (this.deleting || !(await this.confirmDelete(items))) return undefined;
+    this.deleting = true;
+    this.updateSelection();
+    const gone = new Set();
+    const failed = [];
+    for (const item of items) {
+      try {
+        await this._hass.callWS({ type: "media_explorer/delete", media_id: item.id });
+        gone.add(item.id);
+      } catch (err) {
+        if (err.code === "not_found") gone.add(item.id); // Someone else was faster
+        else failed.push({ item, message: err.message || err.code || String(err) });
+      }
+    }
+    this.deleting = false;
+    this.items = this.items.filter((item) => !gone.has(item.id));
+    if (this.isConnected) this.render(true);
+    if (!failed.length) return undefined;
+    const [{ item, message }] = failed;
+    return failed.length === 1
+      ? this.t("deleteFailed", item.title, message)
+      : this.t("deleteManyFailed", failed.length.toLocaleString(this.locale), message);
+  }
+
+  async deleteSelected() {
+    const items = this.visible.filter((item) => this.selected.has(item.id));
+    if (!items.length) return;
+    const error = await this.deleteItems(items);
+    if (error) {
+      this.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: error }, bubbles: true, composed: true }));
+    } else if (!this.selected.size) this.setSelecting(false);
+  }
+
+  async deleteShown() {
+    const item = this.playlist[this.index];
+    const error = await this.deleteItems([item]);
+    if (!this.dialog.open) return;
+    if (error) {
+      this.status.textContent = error;
+      return;
+    }
+    if (this.items.includes(item)) return; // Cancelled
+    this.playlist = this.playlist.filter((other) => other !== item);
+    if (this.playlist.length) this.show(Math.min(this.index, this.playlist.length - 1));
+    else this.closeViewer();
   }
 
   // --------------------------------------------------------- Hover preview
@@ -787,6 +995,7 @@ class MediaExplorerPanel extends HTMLElement {
     this.playlist = this.visible.filter((other) => other.type !== "folder");
     // An own history entry lets the phone's back button close the viewer
     history.pushState({ mediaExplorerItem: true }, "");
+    this.deleteButton.hidden = !this.canDelete;
     this.renderPlayers();
     this.dialog.showModal();
     this.show(this.playlist.indexOf(item));
@@ -797,6 +1006,7 @@ class MediaExplorerPanel extends HTMLElement {
     this.viewerMeta = el("div", { className: "meta" });
     this.playerSelect = el("select", { "aria-label": this.t("playOn"), onchange: () => this.playOn() });
     this.downloadLink = el("a", { className: "icon", title: this.t("download"), "aria-label": this.t("download"), style: "color:inherit" }, icon("download"));
+    this.deleteButton = iconButton("delete", this.t("delete"), () => this.deleteShown());
     this.previousButton = iconButton("chevronLeft", this.t("previous"), () => this.show(this.index - 1), "icon arrow previous");
     this.nextButton = iconButton("chevronRight", this.t("next"), () => this.show(this.index + 1), "icon arrow next");
     this.status = el("div", { className: "status", role: "status" });
@@ -838,6 +1048,7 @@ class MediaExplorerPanel extends HTMLElement {
         el("div", { className: "text" }, this.viewerName, this.viewerMeta),
         this.playerSelect,
         this.downloadLink,
+        this.deleteButton,
       ),
       this.stage,
     );
@@ -851,6 +1062,7 @@ class MediaExplorerPanel extends HTMLElement {
 
   hideViewer() {
     this.showing = undefined;
+    if (this.confirmDialog.open) this.confirmDialog.close("");
     this.stopMedia();
     this.stage.replaceChildren();
     this.dialog.close();

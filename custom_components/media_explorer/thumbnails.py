@@ -50,13 +50,28 @@ class ThumbnailCache:
         # A client that scrolls on must not cancel it for the others
         return await asyncio.shield(task)
 
-    def _lookup(self, path: Path) -> tuple[str, bytes | None]:
+    def delete_media(self, path: Path) -> None:
+        """Delete a media file together with its thumbnail (blocking)."""
+        if not path.is_file():
+            raise FileNotFoundError(path)
+        key = self._key(path)
+        path.unlink()
+        try:
+            (self._dir / key).unlink(missing_ok=True)
+        except OSError as err:
+            _LOGGER.warning("Could not delete thumbnail: %s", err)
+
+    @staticmethod
+    def _key(path: Path) -> str:
         stat = path.stat()
-        key = hashlib.sha256(
+        return hashlib.sha256(
             f"{path}|{stat.st_mtime_ns}|{stat.st_size}|{WIDTH}".encode(
                 errors="surrogateescape"
             )
         ).hexdigest()
+
+    def _lookup(self, path: Path) -> tuple[str, bytes | None]:
+        key = self._key(path)
         cached = self._dir / key
         try:
             data = cached.read_bytes()

@@ -15,7 +15,7 @@ from homeassistant.components.media_player import BrowseError, BrowseMedia
 from homeassistant.components.media_source import async_browse_media
 from homeassistant.core import HomeAssistant
 
-from .const import DOMAIN, LOCAL_PREFIX
+from .const import DATA_CACHE, DOMAIN, LOCAL_PREFIX
 from .library import (
     InvalidMediaId,
     is_local,
@@ -159,6 +159,46 @@ async def ws_resolve(
         return
     url = _sign(hass, quote(f"/media/{dir_id}/{location}"))
     connection.send_result(msg["id"], {"url": url, "mime_type": kind[1]})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/delete", vol.Required("media_id"): str}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_delete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Permanently delete a local media file."""
+    media_dirs = hass.config.media_dirs
+    try:
+        dir_id, location = parse_id(media_dirs, msg["media_id"])
+    except InvalidMediaId as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+        return
+    # Media folders may hold other files, which the panel never shows
+    if media_type(location) is None:
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_SUPPORTED, "Not a media file"
+        )
+        return
+    cache: ThumbnailCache = hass.data[DATA_CACHE]
+    try:
+        await hass.async_add_executor_job(
+            cache.delete_media, Path(media_dirs[dir_id], location)
+        )
+    except FileNotFoundError:
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "File does not exist"
+        )
+    except OSError as err:
+        connection.send_error(
+            msg["id"], "delete_failed", err.strerror or "Could not delete the file"
+        )
+    else:
+        connection.send_result(msg["id"])
 
 
 class ThumbnailView(HomeAssistantView):

@@ -6,6 +6,7 @@ A media browser for your Home Assistant sidebar with the things the built-in one
 - **Thumbnails** for images and videos, created on demand and cached
 - **Video previews**: hover over a video to play it muted in place
 - **Full-screen viewer** with arrow keys and swiping, download, and "Play on…" for your media players
+- **Delete** single files from the viewer, or select many at once (administrators only)
 - **Filters** by name and by images, videos or audio
 - **Include subfolders** to see everything below a folder at once, for example all camera snapshots by date
 - Grid with adjustable thumbnail size, or a list
@@ -42,6 +43,7 @@ homeassistant:
 - "Include subfolders" shows at most the 5,000 newest files.
 - Whether a video plays depends on your browser. H.265 recordings, for example, often do not, but still get a thumbnail.
 - Thumbnails are stored in `config/.cache/media_explorer`, up to about 500 MB. The limit is applied when Home Assistant starts. You can delete the folder at any time.
+- Deleting is permanent: there is no trash. Folders cannot be deleted. Home Assistant needs write access to the media folder.
 - Like the built-in media browser, every logged-in user can see all media.
 
 ## Tests
