@@ -1,6 +1,7 @@
 {
   "domain": "media_explorer",
   "name": "Media Explorer",
+  "categories": ["media_entertainment", "productivity_information.documents_photos"],
   "codeowners": ["@lmeyer3"],
   "config_flow": true,
   "dependencies": ["ffmpeg", "frontend", "http", "media_source", "panel_custom", "websocket_api"],
