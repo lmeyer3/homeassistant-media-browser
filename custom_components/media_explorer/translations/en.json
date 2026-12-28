@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Media Explorer",
+        "description": "Adds a media browser with thumbnails, previews and sorting to your sidebar."
+      }
+    }
+  }
+}

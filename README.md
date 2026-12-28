@@ -1,0 +1,53 @@
+# Media Explorer for Home Assistant
+
+A media browser for your Home Assistant sidebar with the things the built-in one lacks:
+
+- **Sorting** by date, name, size or type, in either direction
+- **Thumbnails** for images and videos, created on demand and cached
+- **Video previews**: hover over a video to play it muted in place
+- **Full-screen viewer** with arrow keys and swiping, download, and "Play on…" for your media players
+- **Filters** by name and by images, videos or audio
+- **Include subfolders** to see everything below a folder at once, for example all camera snapshots by date
+- Grid with adjustable thumbnail size, or a list
+- English and German, light and dark themes, phones
+
+It shows the same sources as the built-in media browser, which stays available.
+
+## Installation
+
+Requires Home Assistant 2025.12 or newer and [HACS](https://hacs.xyz).
+
+1. In HACS, open the menu in the top right and choose **Custom repositories**.
+2. Add `https://github.com/lmeyer3/homeassistant-media-browser` with the type **Integration**.
+3. Download **Media Explorer** and restart Home Assistant.
+4. Go to **Settings → Devices & services → Add integration** and pick **Media Explorer**.
+
+To install manually, copy `custom_components/media_explorer` to your `config/custom_components` folder and continue with the restart in step 3.
+
+## Your media folders
+
+Home Assistant uses `/media` by default. Add more, such as a NAS share, in `configuration.yaml`:
+
+```yaml
+homeassistant:
+  media_dirs:
+    local: /media
+    snapshots: /config/snapshots
+```
+
+## Good to know
+
+- Generated thumbnails, video previews, dates, sizes, downloads and "Include subfolders" need local media folders. Other sources, such as cameras or Radio Browser, provide no dates or sizes. They can be sorted by name and show the thumbnails they supply.
+- "Date" is the file's modification date, not the date a photo was taken.
+- "Include subfolders" shows at most the 5,000 newest files.
+- Whether a video plays depends on your browser. H.265 recordings, for example, often do not, but still get a thumbnail.
+- Thumbnails are stored in `config/.cache/media_explorer`, up to about 500 MB. The limit is applied when Home Assistant starts. You can delete the folder at any time.
+- Like the built-in media browser, every logged-in user can see all media.
+
+## Tests
+
+```sh
+docker run --rm -v "$PWD:/work:ro" -w /work --entrypoint sh \
+  ghcr.io/home-assistant/home-assistant:stable \
+  -c "pip install -q pytest && python -m pytest -p no:cacheprovider"
+```

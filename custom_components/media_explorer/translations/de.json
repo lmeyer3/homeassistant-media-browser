@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Media Explorer",
+        "description": "Fügt der Seitenleiste einen Medienbrowser mit Vorschaubildern, Vorschau und Sortierung hinzu."
+      }
+    }
+  }
+}

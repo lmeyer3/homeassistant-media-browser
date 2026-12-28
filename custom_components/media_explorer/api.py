@@ -1,0 +1,198 @@
+"""WebSocket commands and HTTP view used by the panel."""
+
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+from aiohttp import web
+import voluptuous as vol
+
+from homeassistant.components import websocket_api
+from homeassistant.components.http import HomeAssistantView
+from homeassistant.components.http.auth import async_sign_path
+from homeassistant.components.media_player import BrowseError, BrowseMedia
+from homeassistant.components.media_source import async_browse_media
+from homeassistant.core import HomeAssistant
+
+from .const import DOMAIN, LOCAL_PREFIX
+from .library import (
+    InvalidMediaId,
+    is_local,
+    list_folder,
+    list_recursive,
+    media_type,
+    parse_id,
+)
+from .thumbnails import ThumbnailCache
+
+URL_EXPIRY = timedelta(hours=24)
+CLASS_TO_TYPE = {"image": "image", "video": "video", "movie": "video", "music": "audio"}
+# Only offers a text prompt in core's browser; there is nothing to browse
+HIDDEN_SOURCES = ("media-source://tts",)
+
+
+def _sign(hass: HomeAssistant, url: str) -> str:
+    """Sign a URL path for the user of the current WebSocket connection."""
+    # The result is unescaped, which breaks names containing # or ?
+    path, _, query = async_sign_path(hass, url, URL_EXPIRY).rpartition("?")
+    return f"{quote(path)}?{query}"
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/browse",
+        vol.Optional("media_id", default=""): str,
+        vol.Optional("recursive", default=False): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_browse(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """List a folder of any media source."""
+    media_id: str = msg["media_id"]
+    try:
+        if is_local(media_id):
+            result = await _async_browse_local(hass, media_id, msg["recursive"])
+        else:
+            result = await _async_browse_source(hass, media_id)
+    except InvalidMediaId as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+    except (FileNotFoundError, NotADirectoryError):
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "Folder does not exist"
+        )
+    except (BrowseError, OSError) as err:
+        connection.send_error(msg["id"], "browse_failed", str(err))
+    else:
+        connection.send_result(msg["id"], result)
+
+
+async def _async_browse_local(
+    hass: HomeAssistant, media_id: str, recursive: bool
+) -> dict[str, Any]:
+    media_dirs = hass.config.media_dirs
+    media_id = media_id.rstrip("/")
+    if media_id == LOCAL_PREFIX:
+        if len(media_dirs) != 1:
+            return {
+                "id": media_id,
+                "title": None,
+                "local": False,
+                "items": [
+                    {"id": f"{LOCAL_PREFIX}/{name}", "title": name, "type": "folder"}
+                    for name in media_dirs
+                ],
+            }
+        media_id = f"{LOCAL_PREFIX}/{next(iter(media_dirs))}"
+    dir_id, location = parse_id(media_dirs, media_id)
+    path = Path(media_dirs[dir_id], location)
+    truncated = False
+    if recursive:
+        items, truncated = await hass.async_add_executor_job(
+            list_recursive, path, media_id
+        )
+    else:
+        items = await hass.async_add_executor_job(list_folder, path, media_id)
+    return {
+        "id": media_id,
+        "title": path.name if location else dir_id,
+        "local": True,
+        "items": items,
+        "truncated": truncated,
+    }
+
+
+async def _async_browse_source(hass: HomeAssistant, media_id: str) -> dict[str, Any]:
+    media = await async_browse_media(hass, media_id or None)
+    return {
+        "id": media_id,
+        "title": media.title,
+        "local": False,
+        "items": [
+            _convert(hass, child)
+            for child in media.children or []
+            if child.media_content_id not in HIDDEN_SOURCES
+        ],
+    }
+
+
+def _convert(hass: HomeAssistant, child: BrowseMedia) -> dict[str, Any]:
+    thumbnail = child.thumbnail
+    if thumbnail and thumbnail.startswith("/") and "authSig=" not in thumbnail:
+        thumbnail = _sign(hass, thumbnail)
+    kind = CLASS_TO_TYPE.get(str(child.media_class), "other")
+    return {
+        "id": child.media_content_id,
+        "title": child.title,
+        "type": "folder" if child.can_expand else kind,
+        "mime": child.media_content_type,
+        "thumbnail": thumbnail,
+    }
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/resolve", vol.Required("media_id"): str}
+)
+@websocket_api.async_response
+async def ws_resolve(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return a signed URL for a local file.
+
+    Unlike core's resolve command this also handles names containing # or ?.
+    """
+    try:
+        dir_id, location = parse_id(hass.config.media_dirs, msg["media_id"])
+    except InvalidMediaId as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+        return
+    if (kind := media_type(location)) is None:
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_SUPPORTED, "Not a media file"
+        )
+        return
+    url = _sign(hass, quote(f"/media/{dir_id}/{location}"))
+    connection.send_result(msg["id"], {"url": url, "mime_type": kind[1]})
+
+
+class ThumbnailView(HomeAssistantView):
+    """Serve thumbnails of local images and videos to logged-in users."""
+
+    url = f"/api/{DOMAIN}/thumbnail"
+    name = f"api:{DOMAIN}:thumbnail"
+
+    def __init__(self, hass: HomeAssistant, cache: ThumbnailCache) -> None:
+        """Initialize the view."""
+        self._hass = hass
+        self._cache = cache
+
+    async def get(self, request: web.Request) -> web.Response:
+        """Return the thumbnail for the media ID in the query."""
+        media_dirs = self._hass.config.media_dirs
+        try:
+            dir_id, location = parse_id(media_dirs, request.query.get("id", ""))
+        except InvalidMediaId as err:
+            raise web.HTTPBadRequest from err
+        kind = media_type(location)
+        if kind is None or kind[0] == "audio" or kind[1] == "image/svg+xml":
+            raise web.HTTPNotFound
+        try:
+            data = await self._cache.async_get(
+                Path(media_dirs[dir_id], location), kind[0]
+            )
+        except OSError as err:
+            raise web.HTTPNotFound from err
+        if data is None:
+            raise web.HTTPNotFound
+        return web.Response(
+            body=data,
+            content_type="image/webp" if data[:4] == b"RIFF" else "image/jpeg",
+            # The panel puts the modification time in the URL
+            headers={"Cache-Control": "private, max-age=2592000, immutable"},
+        )

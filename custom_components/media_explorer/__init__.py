@@ -1,0 +1,50 @@
+"""Media Explorer: a media browser panel with thumbnails, previews and sorting."""
+
+from pathlib import Path
+
+from homeassistant.components import frontend, panel_custom, websocket_api
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.typing import ConfigType
+from homeassistant.loader import async_get_integration
+
+from .api import ThumbnailView, ws_browse, ws_resolve
+from .const import DOMAIN, PANEL_URL, STATIC_URL
+from .thumbnails import ThumbnailCache
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register everything that can only be registered once per HA run."""
+    cache = ThumbnailCache(hass)
+    hass.http.register_view(ThumbnailView(hass, cache))
+    websocket_api.async_register_command(hass, ws_browse)
+    websocket_api.async_register_command(hass, ws_resolve)
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), False)]
+    )
+    hass.async_create_background_task(cache.async_prune(), f"{DOMAIN} prune thumbnails")
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Add the sidebar panel."""
+    integration = await async_get_integration(hass, DOMAIN)
+    await panel_custom.async_register_panel(
+        hass,
+        frontend_url_path=PANEL_URL,
+        webcomponent_name="media-explorer-panel",
+        sidebar_title="Media Explorer",
+        sidebar_icon="mdi:image-multiple",
+        module_url=f"{STATIC_URL}/panel.js?v={integration.version}",
+    )
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Remove the sidebar panel."""
+    frontend.async_remove_panel(hass, PANEL_URL)
+    return True

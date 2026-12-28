@@ -1,0 +1,951 @@
+/* Media Explorer panel. Plain web component, no build step. */
+
+const PANEL_PATH = "/media-explorer";
+const ID_PREFIX = "media-source://";
+const LOCAL_PREFIX = "media-source://media_source";
+const PREFS_KEY = "media-explorer-prefs";
+const CRUMBS_KEY = "media-explorer-titles";
+const PAGE_SIZE = 150;
+const PARALLEL_THUMBNAILS = 6;
+const HOVER_DELAY = 350;
+const FEATURE_PLAY_MEDIA = 512;
+
+// Material Design Icons (Apache 2.0)
+const ICONS = {
+  menu: "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z",
+  magnify: "M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z",
+  sortAscending: "M19 17H22L18 21L14 17H17V3H19M2 17H12V19H2M6 5V7H2V5M2 11H9V13H2V11Z",
+  sortDescending: "M19 7H22L18 3L14 7H17V21H19M2 17H12V19H2M6 5V7H2V5M2 11H9V13H2V11Z",
+  viewGrid: "M3,11H11V3H3M3,21H11V13H3M13,21H21V13H13M13,3V11H21V3",
+  viewList: "M9,5V9H21V5M9,19H21V15H9M9,14H21V10H9M4,9H8V5H4M4,19H8V15H4M4,14H8V10H4V14Z",
+  refresh: "M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z",
+  folder: "M10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6H12L10,4Z",
+  image: "M8.5,13.5L11,16.5L14.5,12L19,18H5M21,19V5C21,3.89 20.1,3 19,3H5A2,2 0 0,0 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19Z",
+  video: "M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z",
+  music: "M21,3V15.5A3.5,3.5 0 0,1 17.5,19A3.5,3.5 0 0,1 14,15.5A3.5,3.5 0 0,1 17.5,12C18.04,12 18.55,12.12 19,12.34V6.47L9,8.6V17.5A3.5,3.5 0 0,1 5.5,21A3.5,3.5 0 0,1 2,17.5A3.5,3.5 0 0,1 5.5,14C6.04,14 6.55,14.12 7,14.34V6L21,3Z",
+  file: "M13,9V3.5L18.5,9M6,2C4.89,2 4,2.89 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2H6Z",
+  close: "M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z",
+  chevronLeft: "M15.41,16.58L10.83,12L15.41,7.41L14,6L8,12L14,18L15.41,16.58Z",
+  chevronRight: "M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z",
+  download: "M5,20H19V18H5M19,9H15V3H9V9H5L12,16L19,9Z",
+  cast: "M1,10V12A9,9 0 0,1 10,21H12C12,14.92 7.07,10 1,10M1,14V16A5,5 0 0,1 6,21H8A7,7 0 0,0 1,14M1,18V21H4A3,3 0 0,0 1,18M21,3H3C1.89,3 1,3.89 1,5V8H3V5H21V19H14V21H21A2,2 0 0,0 23,19V5C23,3.89 22.1,3 21,3Z",
+  play: "M8,5.14V19.14L19,12.14L8,5.14Z",
+  fileTree: "M3,3H9V7H3V3M15,10H21V14H15V10M15,17H21V21H15V17M13,13H7V18H13V20H7L5,20V9H7V11H13V13Z",
+  imageMultiple: "M22,16V4A2,2 0 0,0 20,2H8A2,2 0 0,0 6,4V16A2,2 0 0,0 8,18H20A2,2 0 0,0 22,16M11,12L13.03,14.71L16,11L20,16H8M2,6V20A2,2 0 0,0 4,22H18V20H4V6",
+};
+
+const STRINGS = {
+  en: {
+    title: "Media Explorer",
+    menu: "Open sidebar",
+    search: "Filter by name",
+    all: "All",
+    image: "Images",
+    video: "Videos",
+    audio: "Audio",
+    sort: "Sort by",
+    mtime: "Date",
+    name: "Name",
+    size: "Size",
+    type: "Type",
+    source: "Source order",
+    ascending: "Ascending",
+    descending: "Descending",
+    grid: "Grid",
+    list: "List",
+    tile: "Thumbnail size",
+    recursive: "Include subfolders",
+    refresh: "Refresh",
+    empty: "This folder has no media.",
+    noMatch: "Nothing matches your filter.",
+    loading: "Loading…",
+    error: "Could not open this folder: {0}",
+    truncated: "Showing only the {0} newest files.",
+    items: "{0} items",
+    item: "1 item",
+    close: "Close",
+    previous: "Previous",
+    next: "Next",
+    download: "Download",
+    playOn: "Play on…",
+    playing: "Sent to {0}",
+    playFailed: "Could not play: {0}",
+    cannotShow: "Your browser cannot display this file.",
+  },
+  de: {
+    title: "Media Explorer",
+    menu: "Seitenleiste öffnen",
+    search: "Nach Name filtern",
+    all: "Alle",
+    image: "Bilder",
+    video: "Videos",
+    audio: "Audio",
+    sort: "Sortieren nach",
+    mtime: "Datum",
+    name: "Name",
+    size: "Größe",
+    type: "Typ",
+    source: "Reihenfolge der Quelle",
+    ascending: "Aufsteigend",
+    descending: "Absteigend",
+    grid: "Raster",
+    list: "Liste",
+    tile: "Größe der Vorschaubilder",
+    recursive: "Unterordner einbeziehen",
+    refresh: "Aktualisieren",
+    empty: "Dieser Ordner enthält keine Medien.",
+    noMatch: "Kein Eintrag passt zum Filter.",
+    loading: "Wird geladen…",
+    error: "Ordner konnte nicht geöffnet werden: {0}",
+    truncated: "Nur die {0} neuesten Dateien werden angezeigt.",
+    items: "{0} Einträge",
+    item: "1 Eintrag",
+    close: "Schließen",
+    previous: "Vorheriges",
+    next: "Nächstes",
+    download: "Herunterladen",
+    playOn: "Abspielen auf…",
+    playing: "An {0} gesendet",
+    playFailed: "Wiedergabe fehlgeschlagen: {0}",
+    cannotShow: "Dein Browser kann diese Datei nicht anzeigen.",
+  },
+};
+
+const STYLE = `
+/* Home Assistant's wrapper has no height, but pads custom panels by the safe area */
+:host { display: flex; flex-direction: column; box-sizing: border-box;
+  height: calc(100dvh - var(--safe-area-inset-top, 0px) - var(--safe-area-inset-bottom, 0px));
+  background: var(--primary-background-color); color: var(--primary-text-color);
+  font-family: var(--ha-font-family-body, Roboto, sans-serif); --tile: 200px; }
+* { box-sizing: border-box; }
+button, input, select { font: inherit; color: inherit; }
+button { background: none; border: 0; cursor: pointer; padding: 0; }
+:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+svg { width: 24px; height: 24px; fill: currentColor; display: block; }
+[hidden] { display: none !important; }
+header { display: flex; align-items: center; gap: 4px; flex: none; min-height: var(--header-height, 56px);
+  padding: 0 12px; background: var(--app-header-background-color, var(--primary-color));
+  color: var(--app-header-text-color, #fff); border-bottom: var(--app-header-border-bottom, none); }
+nav { display: flex; align-items: center; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none;
+  font-size: 18px; white-space: nowrap; }
+nav button { padding: 8px 6px; border-radius: 6px; opacity: .8; }
+nav button:hover { opacity: 1; text-decoration: underline; }
+nav button[aria-current] { opacity: 1; font-weight: 500; text-decoration: none; cursor: default; }
+nav svg { width: 18px; flex: none; opacity: .6; }
+.icon { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 50%; }
+.icon:hover { background: rgba(127,127,127,.2); }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 16px; flex: none;
+  background: var(--card-background-color); border-bottom: 1px solid var(--divider-color); }
+.search { display: flex; align-items: center; gap: 6px; flex: 1 1 180px; max-width: 340px; height: 38px; padding: 0 10px;
+  border: 1px solid var(--divider-color); border-radius: 8px; }
+.search:focus-within { border-color: var(--primary-color); }
+.search svg { width: 20px; color: var(--secondary-text-color); flex: none; }
+.search input { flex: 1; min-width: 0; border: 0; background: none; outline: none; }
+.group { display: flex; border: 1px solid var(--divider-color); border-radius: 8px; overflow: hidden; height: 38px; }
+.group > * { padding: 0 11px; border: 0; background: none; display: grid; place-items: center; }
+.group > * + * { border-left: 1px solid var(--divider-color); }
+.group button:hover { background: rgba(127,127,127,.12); }
+.group [aria-pressed=true] { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+.group :focus-visible { outline-offset: -2px; }
+.group svg { width: 20px; height: 20px; }
+select { background-color: var(--card-background-color); }
+select option { background: var(--card-background-color); color: var(--primary-text-color); }
+label.check { display: flex; align-items: center; gap: 6px; cursor: pointer; min-height: 38px; }
+input[type=checkbox], input[type=range] { accent-color: var(--primary-color); }
+input[type=range] { width: 100px; }
+.count { margin-left: auto; color: var(--secondary-text-color); font-size: 13px; }
+main { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; overscroll-behavior: contain; }
+.message { text-align: center; padding: 48px 16px; color: var(--secondary-text-color); }
+.note { margin: 0 0 12px; color: var(--secondary-text-color); font-size: 13px; }
+.items.grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(var(--tile), 45%), 1fr)); }
+.item { text-align: left; color: inherit; min-width: 0; }
+.thumb { position: relative; display: grid; place-items: center; overflow: hidden; color: var(--secondary-text-color);
+  background: var(--secondary-background-color); }
+.thumb img, .thumb video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.thumb img ~ svg { visibility: hidden; }
+.thumb.contain img { object-fit: contain; padding: 14%; }
+.thumb .badge { position: absolute; right: 6px; bottom: 6px; padding: 3px; border-radius: 50%;
+  background: rgba(0,0,0,.6); color: #fff; }
+.badge svg { width: 18px; height: 18px; }
+.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meta { color: var(--secondary-text-color); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grid .item { display: flex; flex-direction: column; background: var(--card-background-color); overflow: hidden;
+  border: 1px solid var(--divider-color); border-radius: var(--ha-card-border-radius, 12px); }
+.grid .item:hover { border-color: var(--primary-color); }
+.grid .thumb { aspect-ratio: 4 / 3; width: 100%; }
+.grid .thumb > svg { width: 56px; height: 56px; }
+.grid .text { padding: 8px 10px 10px; width: 100%; }
+.grid .name { font-size: 14px; }
+.grid .date, .grid .bytes { display: inline; }
+.grid .bytes:not(:empty)::before { content: " · "; }
+.list .item { display: grid; width: 100%; grid-template-columns: 72px minmax(0, 1fr) 170px 80px; gap: 14px;
+  align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--divider-color); }
+.list .item:hover { background: var(--secondary-background-color); }
+.list .thumb { width: 72px; height: 48px; border-radius: 6px; }
+.list .text { display: contents; }
+.list .date, .list .bytes { font-size: 13px; }
+.list .bytes { text-align: right; }
+.list .badge { right: 2px; bottom: 2px; padding: 1px; }
+.list .badge svg { width: 14px; height: 14px; }
+.folder .thumb { color: var(--primary-color); }
+dialog { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
+  background: #000; color: #fff; overflow: hidden; }
+dialog[open] { display: flex; flex-direction: column; }
+dialog::backdrop { background: #000; }
+.bar { display: flex; align-items: center; gap: 4px; padding: 8px; padding-top: max(8px, env(safe-area-inset-top));
+  background: #111; flex: none; }
+.bar .text { flex: 1; min-width: 0; padding: 0 6px; }
+.bar .meta { color: #bbb; }
+.bar select { background: #222; border: 1px solid #555; border-radius: 8px; height: 36px; max-width: 160px; padding: 0 8px; }
+.bar select option { background: #222; color: #fff; }
+.stage { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; touch-action: pan-y pinch-zoom; }
+.stage > img, .stage > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.stage > audio { width: min(520px, 90%); }
+.stage p { padding: 24px; text-align: center; }
+.arrow { position: absolute; z-index: 1; top: calc(50% - 24px); width: 48px; height: 48px; background: rgba(0,0,0,.5); }
+.arrow:hover { background: rgba(80,80,80,.8); }
+.arrow.previous { left: 8px; } .arrow.next { right: 8px; }
+.status { position: absolute; z-index: 1; bottom: 70px; padding: 8px 14px; border-radius: 8px; background: rgba(0,0,0,.8); }
+.status:empty { display: none; }
+@media (max-width: 640px) {
+  .controls { padding: 8px; gap: 8px; }
+  .search { max-width: none; flex-basis: 100%; }
+  .controls input[type=range] { display: none; }
+  main { padding: 8px; }
+  .items.grid { gap: 8px; }
+  .list .item { grid-template-columns: 72px minmax(0, 1fr) auto; }
+  .list .text { display: block; min-width: 0; }
+  .list .item .bytes { display: none; }
+  .bar select { max-width: 110px; }
+}
+`;
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (key in node && !key.startsWith("aria")) node[key] = value;
+    else node.setAttribute(key, value);
+  }
+  node.append(...children.filter((child) => child != null));
+  return node;
+}
+
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+
+const iconButton = (name, label, onclick, className = "icon") =>
+  el("button", { type: "button", className, title: label, "aria-label": label, onclick }, icon(name));
+
+const readJson = (storage, key) => {
+  try {
+    return JSON.parse(storage.getItem(key)) || {};
+  } catch {
+    return {};
+  }
+};
+
+const writeJson = (storage, key, value) => {
+  try {
+    storage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Storage is full or blocked; the setting then lasts until reload
+  }
+};
+
+const idToPath = (id) =>
+  id ? `${PANEL_PATH}/${id.slice(ID_PREFIX.length).split("/").map(encodeURIComponent).join("/")}` : PANEL_PATH;
+
+const pathToId = (path) => {
+  const rest = (path || "").replace(/^\//, "");
+  if (!rest) return "";
+  try {
+    return ID_PREFIX + rest.split("/").map(decodeURIComponent).join("/");
+  } catch {
+    return "";
+  }
+};
+
+/** Loads thumbnails with the user's login, a few at a time, only while visible. */
+class ThumbnailLoader {
+  constructor(root) {
+    this.queue = new Set();
+    this.active = new Map();
+    this.urls = new Set();
+    this.jobs = new WeakMap();
+    this.observer = new IntersectionObserver(
+      (entries) => {
+        for (const { target, isIntersecting } of entries) {
+          if (isIntersecting) this.queue.add(target);
+          else {
+            this.queue.delete(target);
+            this.active.get(target)?.abort();
+          }
+        }
+        this.next();
+      },
+      { root, rootMargin: "300px" },
+    );
+  }
+
+  add(target, load) {
+    this.jobs.set(target, load);
+    this.observer.observe(target);
+  }
+
+  next() {
+    for (const target of this.queue) {
+      if (this.active.size >= PARALLEL_THUMBNAILS) return;
+      if (this.active.has(target)) continue; // Aborted, but not settled yet
+      this.queue.delete(target);
+      this.run(target);
+    }
+  }
+
+  async run(target) {
+    const controller = new AbortController();
+    this.active.set(target, controller);
+    try {
+      const response = await this.jobs.get(target)(controller.signal);
+      if (response.ok) {
+        const blob = await response.blob();
+        if (controller.signal.aborted) return;
+        const url = URL.createObjectURL(blob);
+        this.urls.add(url);
+        target.prepend(el("img", { src: url, alt: "" }));
+      }
+      this.observer.unobserve(target);
+    } catch {
+      // Aborted or offline: tried again when it scrolls back into view
+    } finally {
+      this.active.delete(target);
+      this.next();
+    }
+  }
+
+  clear() {
+    this.observer.disconnect();
+    this.queue.clear();
+    for (const controller of this.active.values()) controller.abort();
+    for (const url of this.urls) URL.revokeObjectURL(url);
+    this.urls.clear();
+  }
+}
+
+class MediaExplorerPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this.prefs = {
+      sort: "mtime",
+      descending: true,
+      view: "grid",
+      tile: 200,
+      ...readJson(localStorage, PREFS_KEY),
+    };
+    // Folders of other sources have opaque IDs, so remember how we got there
+    this.crumbs = readJson(sessionStorage, CRUMBS_KEY);
+    this.filter = "";
+    this.kind = "all";
+    this.recursive = false;
+    this.items = [];
+    this.visible = [];
+    this.request = 0;
+    this.onPopState = () => {
+      if (this.dialog?.open && !history.state?.mediaExplorerItem) this.hideViewer();
+    };
+  }
+
+  set hass(hass) {
+    const first = !this._hass;
+    this._hass = hass;
+    if (first) this.start();
+    else this.updateMenu();
+  }
+
+  get hass() {
+    return this._hass;
+  }
+
+  set narrow(narrow) {
+    this._narrow = narrow;
+    this.updateMenu();
+  }
+
+  set route(route) {
+    this._route = route;
+    this.start();
+  }
+
+  connectedCallback() {
+    window.addEventListener("popstate", this.onPopState);
+    // Home Assistant keeps panels around: rebuild what disconnecting released
+    if (this.content && this.loaded) this.render();
+  }
+
+  disconnectedCallback() {
+    window.removeEventListener("popstate", this.onPopState);
+    if (this.dialog?.open) this.hideViewer();
+    this.stopHover();
+    this.loader?.clear();
+    this.more?.disconnect();
+  }
+
+  t(key, ...values) {
+    const language = (this._hass?.locale?.language || this._hass?.language || "en").split("-")[0];
+    const text = (STRINGS[language] || STRINGS.en)[key];
+    return values.reduce((result, value, index) => result.replace(`{${index}}`, () => value), text);
+  }
+
+  get locale() {
+    return this._hass.locale?.language || "en";
+  }
+
+  start() {
+    if (!this._hass || !this._route) return;
+    if (!this.content) this.build();
+    const id = pathToId(this._route.path);
+    if (id !== this.currentId) this.load(id);
+  }
+
+  // ---------------------------------------------------------------- Layout
+
+  build() {
+    const pressable = (name, label, onclick) => el("button", { type: "button", title: label, "aria-label": label, onclick }, icon(name));
+
+    this.menuButton = iconButton("menu", this.t("menu"), () =>
+      this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true })),
+    );
+    this.nav = el("nav");
+    this.searchInput = el("input", {
+      type: "search",
+      placeholder: this.t("search"),
+      "aria-label": this.t("search"),
+      oninput: () => {
+        this.filter = this.searchInput.value;
+        clearTimeout(this.searchTimer);
+        this.searchTimer = setTimeout(() => this.render(), 150);
+      },
+    });
+    this.kindButtons = ["all", "image", "video", "audio"].map((kind) =>
+      el(
+        "button",
+        {
+          type: "button",
+          value: kind,
+          onclick: () => {
+            this.kind = kind;
+            this.render();
+          },
+        },
+        this.t(kind),
+      ),
+    );
+    this.kindGroup = el("div", { className: "group" }, ...this.kindButtons);
+    this.sortSelect = el("select", {
+      title: this.t("sort"),
+      "aria-label": this.t("sort"),
+      onchange: () => {
+        const sort = this.sortSelect.value;
+        // Newest and largest first, but names from A to Z
+        this.savePrefs({ sort, descending: sort === "mtime" || sort === "size" });
+      },
+    });
+    this.orderButton = el("button", {
+      type: "button",
+      onclick: () => this.savePrefs({ descending: !this.prefs.descending }),
+    });
+    this.gridButton = pressable("viewGrid", this.t("grid"), () => this.savePrefs({ view: "grid" }));
+    this.listButton = pressable("viewList", this.t("list"), () => this.savePrefs({ view: "list" }));
+    this.tileInput = el("input", {
+      type: "range",
+      min: 120,
+      max: 400,
+      step: 20,
+      title: this.t("tile"),
+      "aria-label": this.t("tile"),
+      oninput: () => {
+        this.prefs.tile = Number(this.tileInput.value);
+        this.style.setProperty("--tile", `${this.prefs.tile}px`);
+        writeJson(localStorage, PREFS_KEY, this.prefs);
+      },
+    });
+    this.tileInput.value = this.prefs.tile;
+    this.style.setProperty("--tile", `${this.prefs.tile}px`);
+    this.recursiveInput = el("input", {
+      type: "checkbox",
+      onchange: () => {
+        this.recursive = this.recursiveInput.checked;
+        this.load(this.currentId);
+      },
+    });
+    this.recursiveLabel = el("label", { className: "check" }, this.recursiveInput, this.t("recursive"));
+    this.count = el("span", { className: "count", role: "status" });
+    this.content = el("main");
+
+    this.shadowRoot.append(
+      el("style", {}, STYLE),
+      el("header", {}, this.menuButton, this.nav, iconButton("refresh", this.t("refresh"), () => this.load(this.currentId))),
+      el(
+        "div",
+        { className: "controls" },
+        el("div", { className: "search" }, icon("magnify"), this.searchInput),
+        this.kindGroup,
+        el("div", { className: "group" }, this.sortSelect, this.orderButton),
+        el("div", { className: "group" }, this.gridButton, this.listButton),
+        this.tileInput,
+        this.recursiveLabel,
+        this.count,
+      ),
+      this.content,
+    );
+    this.buildViewer();
+    this.updateMenu();
+  }
+
+  updateMenu() {
+    if (!this.menuButton) return;
+    this.menuButton.hidden = !this._narrow && this._hass?.dockedSidebar !== "always_hidden";
+  }
+
+  savePrefs(change) {
+    Object.assign(this.prefs, change);
+    writeJson(localStorage, PREFS_KEY, this.prefs);
+    this.render();
+  }
+
+  // ------------------------------------------------------------------ Data
+
+  navigate(id) {
+    history.pushState(null, "", idToPath(id));
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  }
+
+  async load(id) {
+    const request = ++this.request;
+    if (id !== this.currentId) {
+      this.currentId = id;
+      this.filter = this.searchInput.value = "";
+      this.kind = "all";
+      this.recursive = this.recursiveInput.checked = false;
+      this.folder = undefined;
+      this.renderCrumbs();
+    }
+    this.loaded = false;
+    this.count.textContent = "";
+    this.showMessage(this.t("loading"));
+    let folder;
+    try {
+      folder = await this._hass.callWS({ type: "media_explorer/browse", media_id: id, recursive: this.recursive });
+    } catch (err) {
+      if (request === this.request) this.showMessage(this.t("error", err.message || err.code || err));
+      return;
+    }
+    if (request !== this.request) return;
+    this.folder = folder;
+    this.items = folder.items;
+    this.loaded = true;
+    if (id && !folder.local) {
+      this.crumbs[id] = { parent: "", ...this.crumbs[id], title: folder.title || this.crumbs[id]?.title };
+    }
+    if (this.isConnected) this.render();
+  }
+
+  get sortOptions() {
+    return this.items.some((item) => item.mtime !== undefined) ? ["mtime", "name", "size", "type"] : ["source", "name"];
+  }
+
+  /** The chosen sorting, or the source's own order where there are no dates. */
+  get sorting() {
+    const { sort, descending } = this.prefs;
+    if (this.sortOptions.includes(sort)) return { sort, descending };
+    return this.sortOptions[0] === "source" ? { sort: "source", descending: false } : { sort: "mtime", descending: true };
+  }
+
+  computeVisible() {
+    const needle = this.filter.trim().toLocaleLowerCase();
+    const items = this.items.filter(
+      (item) =>
+        (this.kind === "all" || item.type === this.kind || item.type === "folder") &&
+        (!needle || item.title.toLocaleLowerCase().includes(needle)),
+    );
+    const { sort, descending } = this.sorting;
+    if (sort === "source") return descending ? items.reverse() : items;
+    const collator = new Intl.Collator(this.locale, { numeric: true, sensitivity: "base" });
+    const byName = (a, b) => collator.compare(a.title, b.title);
+    const compare = {
+      name: byName,
+      mtime: (a, b) => (a.mtime ?? 0) - (b.mtime ?? 0),
+      size: (a, b) => (a.size ?? 0) - (b.size ?? 0),
+      type: (a, b) => collator.compare(a.mime || "", b.mime || ""),
+    }[sort];
+    const sign = descending ? -1 : 1;
+    const isFile = (item) => (item.type === "folder" ? 0 : 1);
+    return items.sort((a, b) => isFile(a) - isFile(b) || sign * compare(a, b) || byName(a, b));
+  }
+
+  // ------------------------------------------------------------- Rendering
+
+  showMessage(text) {
+    this.stopHover();
+    this.loader?.clear();
+    this.more?.disconnect();
+    this.content.replaceChildren(el("p", { className: "message" }, text));
+  }
+
+  renderCrumbs() {
+    const trail = [];
+    const id = this.currentId;
+    if (id === LOCAL_PREFIX || id.startsWith(`${LOCAL_PREFIX}/`)) {
+      const parts = id.slice(LOCAL_PREFIX.length + 1).split("/").filter(Boolean);
+      parts.forEach((title, index) => trail.push({ title, id: [LOCAL_PREFIX, ...parts.slice(0, index + 1)].join("/") }));
+      if (!parts.length) trail.push({ title: this.crumbs[id]?.title || "media", id });
+    } else {
+      const seen = new Set();
+      for (let at = id; at && !seen.has(at); at = this.crumbs[at]?.parent) {
+        seen.add(at);
+        trail.unshift({ title: this.crumbs[at]?.title || at.split("/").pop(), id: at });
+      }
+    }
+    trail.unshift({ title: this.t("title"), id: "" });
+    this.nav.replaceChildren(
+      ...trail.flatMap((crumb, index) => {
+        const last = index === trail.length - 1;
+        const button = el("button", { type: "button", onclick: () => !last && this.navigate(crumb.id) }, crumb.title);
+        if (last) button.setAttribute("aria-current", "page");
+        return index ? [icon("chevronRight"), button] : [button];
+      }),
+    );
+    this.nav.scrollLeft = this.nav.scrollWidth;
+  }
+
+  renderControls() {
+    const { sort, descending } = this.sorting;
+    this.sortSelect.replaceChildren(...this.sortOptions.map((value) => el("option", { value }, this.t(value))));
+    this.sortSelect.value = sort;
+    const order = this.t(descending ? "descending" : "ascending");
+    this.orderButton.replaceChildren(icon(descending ? "sortDescending" : "sortAscending"));
+    this.orderButton.title = order;
+    this.orderButton.setAttribute("aria-label", order);
+    this.orderButton.hidden = sort === "source";
+    for (const button of this.kindButtons) button.setAttribute("aria-pressed", button.value === this.kind);
+    this.kindGroup.hidden = !this.items.some((item) => ["image", "video", "audio"].includes(item.type));
+    this.gridButton.setAttribute("aria-pressed", this.prefs.view === "grid");
+    this.listButton.setAttribute("aria-pressed", this.prefs.view === "list");
+    this.tileInput.hidden = this.prefs.view !== "grid";
+    this.recursiveLabel.hidden = !this.folder.local;
+  }
+
+  render() {
+    if (!this.loaded) return;
+    this.renderCrumbs();
+    this.renderControls();
+    this.visible = this.computeVisible();
+    const total = this.visible.length;
+    this.count.textContent = total === 1 ? this.t("item") : this.t("items", total.toLocaleString(this.locale));
+    if (!total) {
+      this.showMessage(this.t(this.items.length ? "noMatch" : "empty"));
+      return;
+    }
+    this.stopHover();
+    this.loader?.clear();
+    this.more?.disconnect();
+    this.loader = new ThumbnailLoader(this.content);
+
+    const list = el("div", { className: `items ${this.prefs.view}` });
+    const end = el("div");
+    let shown = 0;
+    const append = () => {
+      list.append(...this.visible.slice(shown, shown + PAGE_SIZE).map((item) => this.renderItem(item)));
+      shown += PAGE_SIZE;
+    };
+    append();
+    this.more = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        append();
+        this.more.unobserve(end);
+        // Observing again reports the new position, so tall screens keep filling
+        if (shown < total) this.more.observe(end);
+      },
+      { root: this.content, rootMargin: "1000px" },
+    );
+    if (shown < total) this.more.observe(end);
+    const note = this.folder.truncated
+      ? el("p", { className: "note" }, this.t("truncated", this.items.length.toLocaleString(this.locale)))
+      : null;
+    this.content.replaceChildren(...[note, list, end].filter(Boolean));
+    this.content.scrollTop = 0;
+  }
+
+  renderItem(item) {
+    const isFolder = item.type === "folder";
+    const thumb = el("div", { className: "thumb" }, icon({ folder: "folder", image: "image", video: "video", audio: "music" }[item.type] || "file"));
+    if (item.type === "video") thumb.append(el("span", { className: "badge" }, icon("play")));
+    if (item.thumbnail) {
+      if (isFolder) thumb.classList.add("contain");
+      const image = el("img", { alt: "", loading: "lazy", onerror: () => image.remove() });
+      image.referrerPolicy = "no-referrer";
+      image.src = item.thumbnail;
+      thumb.prepend(image);
+    } else if (this.folder.local && (item.type === "image" || item.type === "video") && item.mime !== "image/svg+xml") {
+      const query = new URLSearchParams({ id: item.id, v: item.mtime });
+      this.loader.add(thumb, (signal) => this._hass.fetchWithAuth(`/api/media_explorer/thumbnail?${query}`, { signal }));
+    }
+    const name = item.folder ? `${item.folder}/${item.title}` : item.title;
+    const button = el(
+      "button",
+      { type: "button", className: `item ${item.type}`, title: name, onclick: () => this.open(item) },
+      thumb,
+      el(
+        "div",
+        { className: "text" },
+        el("div", { className: "name" }, item.title),
+        el("div", { className: "meta date" }, this.formatDate(item.mtime)),
+        el("div", { className: "meta bytes" }, this.formatSize(item.size)),
+      ),
+    );
+    if (item.type === "video" && this.folder.local) {
+      button.addEventListener("pointerenter", (ev) => ev.pointerType === "mouse" && this.startHover(item, thumb));
+      button.addEventListener("pointerleave", () => this.stopHover());
+    }
+    return button;
+  }
+
+  formatDate(seconds) {
+    if (seconds === undefined) return "";
+    this.dateFormat ??= new Intl.DateTimeFormat(this.locale, { dateStyle: "medium", timeStyle: "short" });
+    return this.dateFormat.format(seconds * 1000);
+  }
+
+  formatSize(bytes) {
+    if (bytes === undefined) return "";
+    const units = ["B", "kB", "MB", "GB", "TB"];
+    let unit = 0;
+    let value = bytes;
+    while (value >= 1000 && unit < units.length - 1) {
+      value /= 1000;
+      unit++;
+    }
+    return `${value.toLocaleString(this.locale, { maximumFractionDigits: value < 10 && unit ? 1 : 0 })} ${units[unit]}`;
+  }
+
+  // --------------------------------------------------------- Hover preview
+
+  startHover(item, thumb) {
+    this.stopHover();
+    const hover = (this.hover = {});
+    hover.timer = setTimeout(async () => {
+      try {
+        const { url } = await this.resolve(item);
+        if (this.hover !== hover) return;
+        hover.video = el("video", { muted: true, loop: true, playsInline: true, src: url });
+        // Keep the thumbnail until there is a frame to show
+        hover.video.addEventListener("playing", () => this.hover === hover && thumb.append(hover.video), { once: true });
+        await hover.video.play();
+      } catch {
+        // Not playable here: the thumbnail stays
+      }
+    }, HOVER_DELAY);
+  }
+
+  stopHover() {
+    const hover = this.hover;
+    this.hover = undefined;
+    if (!hover) return;
+    clearTimeout(hover.timer);
+    if (hover.video) {
+      hover.video.remove();
+      hover.video.removeAttribute("src");
+      hover.video.load(); // Stops the download
+    }
+  }
+
+  // ---------------------------------------------------------------- Viewer
+
+  resolve(item) {
+    return this.folder.local
+      ? this._hass.callWS({ type: "media_explorer/resolve", media_id: item.id })
+      : this._hass.callWS({ type: "media_source/resolve_media", media_content_id: item.id });
+  }
+
+  open(item) {
+    this.stopHover();
+    if (item.type === "folder") {
+      this.crumbs[item.id] = { title: item.title, parent: this.currentId };
+      writeJson(sessionStorage, CRUMBS_KEY, this.crumbs);
+      this.navigate(item.id);
+      return;
+    }
+    this.playlist = this.visible.filter((other) => other.type !== "folder");
+    // An own history entry lets the phone's back button close the viewer
+    history.pushState({ mediaExplorerItem: true }, "");
+    this.renderPlayers();
+    this.dialog.showModal();
+    this.show(this.playlist.indexOf(item));
+  }
+
+  buildViewer() {
+    this.viewerName = el("div", { className: "name" });
+    this.viewerMeta = el("div", { className: "meta" });
+    this.playerSelect = el("select", { "aria-label": this.t("playOn"), onchange: () => this.playOn() });
+    this.downloadLink = el("a", { className: "icon", title: this.t("download"), "aria-label": this.t("download"), style: "color:inherit" }, icon("download"));
+    this.previousButton = iconButton("chevronLeft", this.t("previous"), () => this.show(this.index - 1), "icon arrow previous");
+    this.nextButton = iconButton("chevronRight", this.t("next"), () => this.show(this.index + 1), "icon arrow next");
+    this.status = el("div", { className: "status", role: "status" });
+    this.stage = el("div", { className: "stage" });
+    let touch;
+    this.stage.addEventListener("touchstart", (ev) => {
+      // Players need horizontal drags for seeking, zoomed pages for panning
+      const usable = ev.touches.length === 1 && !ev.target.closest("video, audio") && (window.visualViewport?.scale ?? 1) <= 1.01;
+      touch = usable ? ev.touches[0] : undefined;
+    }, { passive: true });
+    this.stage.addEventListener("touchend", (ev) => {
+      if (!touch) return;
+      const x = ev.changedTouches[0].clientX - touch.clientX;
+      const y = ev.changedTouches[0].clientY - touch.clientY;
+      if (Math.abs(x) > 50 && Math.abs(x) > 2 * Math.abs(y)) this.show(this.index + (x < 0 ? 1 : -1));
+      touch = undefined;
+    });
+    this.dialog = el(
+      "dialog",
+      {
+        oncancel: (ev) => {
+          ev.preventDefault();
+          this.closeViewer();
+        },
+        // Escape may close it without a cancelable event
+        onclose: () => history.state?.mediaExplorerItem && this.closeViewer(),
+        onkeydown: (ev) => {
+          if (ev.target.closest("select, video, audio")) return;
+          if (ev.key === "ArrowLeft") this.show(this.index - 1);
+          else if (ev.key === "ArrowRight") this.show(this.index + 1);
+          else return;
+          ev.preventDefault();
+        },
+      },
+      el(
+        "div",
+        { className: "bar" },
+        iconButton("close", this.t("close"), () => this.closeViewer()),
+        el("div", { className: "text" }, this.viewerName, this.viewerMeta),
+        this.playerSelect,
+        this.downloadLink,
+      ),
+      this.stage,
+    );
+    this.shadowRoot.append(this.dialog);
+  }
+
+  closeViewer() {
+    if (history.state?.mediaExplorerItem) history.back(); // onPopState hides it
+    else this.hideViewer();
+  }
+
+  hideViewer() {
+    this.showing = undefined;
+    this.stopMedia();
+    this.stage.replaceChildren();
+    this.dialog.close();
+  }
+
+  stopMedia() {
+    for (const media of this.stage.querySelectorAll("video, audio")) {
+      media.pause();
+      media.removeAttribute("src");
+      media.load();
+    }
+  }
+
+  async show(index) {
+    const item = this.playlist[index];
+    if (!item) return;
+    this.index = index;
+    const showing = (this.showing = {});
+    this.stopMedia();
+    this.viewerName.textContent = item.title;
+    this.viewerMeta.textContent = [`${index + 1} / ${this.playlist.length}`, this.formatDate(item.mtime), this.formatSize(item.size)]
+      .filter(Boolean)
+      .join(" · ");
+    this.status.textContent = "";
+    this.previousButton.hidden = index === 0;
+    this.nextButton.hidden = index === this.playlist.length - 1;
+    this.downloadLink.hidden = true;
+    const place = (node) => this.stage.replaceChildren(node, this.previousButton, this.nextButton, this.status);
+    place(el("p", {}, this.t("loading")));
+
+    let media;
+    try {
+      media = await this.resolve(item);
+    } catch (err) {
+      if (this.showing === showing) place(el("p", {}, err.message || this.t("cannotShow")));
+      return;
+    }
+    if (this.showing !== showing) return;
+    if (this.folder.local) {
+      this.downloadLink.href = media.url;
+      this.downloadLink.download = item.title;
+      this.downloadLink.hidden = false;
+    }
+    const onerror = () => this.showing === showing && place(el("p", {}, this.t("cannotShow")));
+    const mime = media.mime_type || "";
+    if (mime.startsWith("image/") || mime.startsWith("multipart/")) {
+      place(el("img", { alt: item.title, src: media.url, onerror }));
+    } else {
+      const tag = mime.startsWith("audio/") ? "audio" : "video";
+      const player = el(tag, { controls: true, autoplay: true, playsInline: true, src: media.url, onerror });
+      place(player);
+    }
+  }
+
+  renderPlayers() {
+    const players = Object.values(this._hass.states)
+      .filter(
+        (state) =>
+          state.entity_id.startsWith("media_player.") &&
+          state.state !== "unavailable" &&
+          (state.attributes.supported_features || 0) & FEATURE_PLAY_MEDIA,
+      )
+      .map((state) => ({ id: state.entity_id, name: state.attributes.friendly_name || state.entity_id }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    this.playerSelect.hidden = !players.length;
+    this.playerSelect.replaceChildren(
+      el("option", { value: "" }, this.t("playOn")),
+      ...players.map(({ id, name }) => el("option", { value: id }, name)),
+    );
+  }
+
+  async playOn() {
+    const entityId = this.playerSelect.value;
+    const name = this.playerSelect.selectedOptions[0].textContent;
+    this.playerSelect.value = "";
+    if (!entityId) return;
+    const item = this.playlist[this.index];
+    const { showing } = this;
+    let text;
+    try {
+      await this._hass.callService(
+        "media_player",
+        "play_media",
+        { media_content_id: item.id, media_content_type: item.mime || item.type },
+        { entity_id: entityId },
+      );
+      for (const media of this.stage.querySelectorAll("video, audio")) media.pause();
+      text = this.t("playing", name);
+    } catch (err) {
+      text = this.t("playFailed", err.message || err);
+    }
+    if (this.showing === showing) this.status.textContent = text;
+  }
+}
+
+if (!customElements.get("media-explorer-panel")) {
+  customElements.define("media-explorer-panel", MediaExplorerPanel);
+}
