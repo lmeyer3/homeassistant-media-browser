@@ -1,3 +1,33 @@
+# Python
 __pycache__/
+*.py[cod]
+.venv/
+venv/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local Home Assistant test instance (contains logins and databases)
+/config/
+
+# Secrets
+.env
+secrets.yaml
+
+# Node, for browser test scripts
+node_modules/
+
+# Release archives
+*.zip
+
+# Editors and operating systems
+.idea/
+.vscode/
+*.swp
 .DS_Store
+Thumbs.db
+
+# Personal Claude Code settings
+.claude/settings.local.json
