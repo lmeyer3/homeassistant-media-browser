@@ -1,11 +1,13 @@
 """Create and cache thumbnails for local images and videos."""
 
 import asyncio
+from collections.abc import Iterable
 import hashlib
 import io
 import logging
 import os
 from pathlib import Path
+import shutil
 import time
 
 from PIL import Image, ImageOps
@@ -14,6 +16,7 @@ from homeassistant.components.ffmpeg import get_ffmpeg_manager
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
+from .library import inspect_folder
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -56,6 +59,29 @@ class ThumbnailCache:
             raise FileNotFoundError(path)
         key = self._key(path)
         path.unlink()
+        self._forget(key)
+
+    def delete_folder(self, path: Path, protected: Iterable[str]) -> None:
+        """Delete a folder with everything in it and the thumbnails (blocking)."""
+        contents = inspect_folder(path, protected)
+        if contents.is_link:
+            path.unlink()
+            return
+        keys = {}
+        for file in contents.media:
+            try:
+                keys[file] = self._key(file)
+            except OSError:  # Broken link, or already gone
+                continue
+        try:
+            shutil.rmtree(path)
+        finally:
+            # Deleting may stop halfway
+            for file, key in keys.items():
+                if not file.exists():
+                    self._forget(key)
+
+    def _forget(self, key: str) -> None:
         try:
             (self._dir / key).unlink(missing_ok=True)
         except OSError as err:

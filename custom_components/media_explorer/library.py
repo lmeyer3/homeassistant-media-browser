@@ -3,7 +3,8 @@
 Everything here does blocking I/O and must run in the executor.
 """
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass, field
 import mimetypes
 import os
 from pathlib import Path
@@ -19,6 +20,19 @@ MAX_RECURSIVE_ITEMS = 5000
 
 class InvalidMediaId(ValueError):
     """The media ID does not point inside a configured media folder."""
+
+
+class ProtectedFolder(Exception):
+    """The folder must not be deleted."""
+
+
+@dataclass
+class FolderContents:
+    """What deleting a folder would remove."""
+
+    is_link: bool = False
+    media: list[Path] = field(default_factory=list)
+    other: int = 0
 
 
 def is_local(media_id: str) -> bool:
@@ -109,3 +123,33 @@ def list_recursive(path: Path, media_id: str) -> tuple[list[dict[str, Any]], boo
         return items, False
     items.sort(key=lambda item: item["mtime"], reverse=True)
     return items[:MAX_RECURSIVE_ITEMS], True
+
+
+def inspect_folder(path: Path, protected: Iterable[str]) -> FolderContents:
+    """Return what deleting a folder would remove, or refuse it.
+
+    Raises ProtectedFolder if it holds a protected path or another file system,
+    such as a mounted network share.
+    """
+    if not path.is_dir():
+        raise NotADirectoryError(path)
+    if path.is_symlink():
+        return FolderContents(is_link=True)  # Only the link would go
+    real = path.resolve()
+    if any(Path(other).resolve().is_relative_to(real) for other in protected):
+        raise ProtectedFolder
+    device = path.parent.stat().st_dev
+
+    def _raise(err: OSError) -> None:
+        raise err  # Do not understate what is inside
+
+    contents = FolderContents()
+    for folder, _, files in os.walk(path, onerror=_raise):
+        if os.stat(folder).st_dev != device:
+            raise ProtectedFolder
+        for name in files:
+            if name.startswith(".") or media_type(name) is None:
+                contents.other += 1
+            else:
+                contents.media.append(Path(folder, name))
+    return contents

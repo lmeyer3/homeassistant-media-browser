@@ -10,7 +10,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
-from .api import ThumbnailView, ws_browse, ws_delete, ws_resolve
+from .api import ThumbnailView, ws_browse, ws_delete, ws_folder_info, ws_resolve
 from .const import DATA_CACHE, DOMAIN, PANEL_URL, STATIC_URL
 from .thumbnails import ThumbnailCache
 
@@ -23,6 +23,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.http.register_view(ThumbnailView(hass, cache))
     websocket_api.async_register_command(hass, ws_browse)
     websocket_api.async_register_command(hass, ws_delete)
+    websocket_api.async_register_command(hass, ws_folder_info)
     websocket_api.async_register_command(hass, ws_resolve)
     await hass.http.async_register_static_paths(
         [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), False)]

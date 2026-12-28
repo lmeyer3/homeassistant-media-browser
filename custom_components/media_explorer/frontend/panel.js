@@ -74,16 +74,23 @@ const STRINGS = {
     playing: "Sent to {0}",
     playFailed: "Could not play: {0}",
     cannotShow: "Your browser cannot display this file.",
-    select: "Select files",
+    select: "Select",
     selected: "{0} selected",
-    selectAll: "Select all",
+    selectAll: "Select all files",
     cancel: "Cancel",
     delete: "Delete",
     deleteOne: "Delete “{0}”?",
     deleteMany: "Delete {0} files?",
+    deleteFolder: "Delete the folder “{0}”?",
+    deleteMixed: "Delete {0} items?",
+    folderEmpty: "It contains no files.",
+    folderFiles: "Files inside folders that will also be deleted: {0}.",
+    folderOther: "{0} of them are not shown in Media Explorer.",
+    folderLink: "“{0}” is a link. Only the link is removed, not the files it points to.",
+    protectedFolder: "it is, or contains, a media folder, a network share or another drive",
     deleteHint: "This cannot be undone.",
     deleteFailed: "Could not delete {0}: {1}",
-    deleteManyFailed: "Could not delete {0} files: {1}",
+    deleteManyFailed: "Could not delete {0} items: {1}",
   },
   de: {
     title: "Media Explorer",
@@ -121,16 +128,23 @@ const STRINGS = {
     playing: "An {0} gesendet",
     playFailed: "Wiedergabe fehlgeschlagen: {0}",
     cannotShow: "Dein Browser kann diese Datei nicht anzeigen.",
-    select: "Dateien auswählen",
+    select: "Auswählen",
     selected: "{0} ausgewählt",
-    selectAll: "Alle auswählen",
+    selectAll: "Alle Dateien auswählen",
     cancel: "Abbrechen",
     delete: "Löschen",
     deleteOne: "„{0}“ löschen?",
     deleteMany: "{0} Dateien löschen?",
+    deleteFolder: "Ordner „{0}“ löschen?",
+    deleteMixed: "{0} Elemente löschen?",
+    folderEmpty: "Er enthält keine Dateien.",
+    folderFiles: "Dateien in Ordnern, die ebenfalls gelöscht werden: {0}.",
+    folderOther: "{0} davon werden im Media Explorer nicht angezeigt.",
+    folderLink: "„{0}“ ist eine Verknüpfung. Nur sie wird entfernt, nicht die Dateien, auf die sie verweist.",
+    protectedFolder: "er ist oder enthält einen Medienordner, eine Netzwerkfreigabe oder ein anderes Laufwerk",
     deleteHint: "Das kann nicht rückgängig gemacht werden.",
     deleteFailed: "{0} konnte nicht gelöscht werden: {1}",
-    deleteManyFailed: "{0} Dateien konnten nicht gelöscht werden: {1}",
+    deleteManyFailed: "{0} Elemente konnten nicht gelöscht werden: {1}",
   },
 };
 
@@ -225,7 +239,6 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; overscroll-behav
   place-items: center; border: 2px solid #fff; background: rgba(0,0,0,.4); color: #fff; }
 .mark svg { width: 16px; height: 16px; opacity: 0; }
 .selecting .mark { display: grid; }
-.selecting .folder { opacity: .4; }
 .item[aria-pressed=true] .mark { background: var(--primary-color); }
 .item[aria-pressed=true] .mark svg { opacity: 1; }
 .item[aria-pressed=true] { border-color: var(--primary-color); box-shadow: inset 0 0 0 2px var(--primary-color); }
@@ -235,7 +248,7 @@ dialog.confirm { width: min(420px, calc(100vw - 32px)); height: fit-content; mar
 dialog.confirm[open] { display: block; }
 dialog.confirm::backdrop { background: rgba(0,0,0,.6); }
 .confirm h2 { margin: 0 0 8px; font-size: 18px; font-weight: 500; overflow-wrap: anywhere; }
-.confirm p { margin: 0 0 20px; color: var(--secondary-text-color); }
+.confirm p { margin: 0 0 20px; white-space: pre-line; color: var(--secondary-text-color); }
 .confirm div { display: flex; justify-content: flex-end; gap: 8px; }
 dialog { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
   background: #000; color: #fff; overflow: hidden; }
@@ -711,7 +724,7 @@ class MediaExplorerPanel extends HTMLElement {
     this.listButton.setAttribute("aria-pressed", this.prefs.view === "list");
     this.tileInput.hidden = this.prefs.view !== "grid";
     this.recursiveLabel.hidden = !this.folder.local;
-    this.selectButton.hidden = !this.canDelete || !this.items.some((item) => item.type !== "folder");
+    this.selectButton.hidden = !this.canDelete || !this.items.length;
   }
 
   /** With keepPlace the list stays scrolled where it is. */
@@ -769,7 +782,7 @@ class MediaExplorerPanel extends HTMLElement {
     const isFolder = item.type === "folder";
     const thumb = el("div", { className: "thumb" }, icon({ folder: "folder", image: "image", video: "video", audio: "music" }[item.type] || "file"));
     if (item.type === "video") thumb.append(el("span", { className: "badge" }, icon("play")));
-    if (!isFolder) thumb.append(el("span", { className: "mark" }, icon("check")));
+    thumb.append(el("span", { className: "mark" }, icon("check")));
     if (item.thumbnail) {
       if (isFolder) thumb.classList.add("contain");
       const image = el("img", { alt: "", loading: "lazy", onerror: () => image.remove() });
@@ -839,12 +852,12 @@ class MediaExplorerPanel extends HTMLElement {
       this.open(item);
       return;
     }
-    if (item.type === "folder") return;
     const from = this.visible.indexOf(this.lastSelected);
     const to = this.visible.indexOf(item);
     if (range && from >= 0) {
       for (const other of this.visible.slice(Math.min(from, to), Math.max(from, to) + 1)) {
-        if (other.type !== "folder") this.selected.add(other.id);
+        // Folders take everything inside along, so only an own click selects them
+        if (other.type !== "folder" || other === item) this.selected.add(other.id);
       }
     } else if (!this.selected.delete(item.id)) this.selected.add(item.id);
     this.lastSelected = item;
@@ -857,7 +870,7 @@ class MediaExplorerPanel extends HTMLElement {
   }
 
   markSelected(button) {
-    if (this.selecting && button.item.type !== "folder") button.setAttribute("aria-pressed", this.selected.has(button.item.id));
+    if (this.selecting) button.setAttribute("aria-pressed", this.selected.has(button.item.id));
     else button.removeAttribute("aria-pressed");
   }
 
@@ -871,11 +884,12 @@ class MediaExplorerPanel extends HTMLElement {
 
   buildConfirm() {
     this.confirmTitle = el("h2", { id: "confirm-title" });
+    this.confirmText = el("p");
     this.confirmDialog = el(
       "dialog",
       { className: "confirm", "aria-labelledby": "confirm-title" },
       this.confirmTitle,
-      el("p", {}, this.t("deleteHint")),
+      this.confirmText,
       el(
         "div",
         {},
@@ -886,9 +900,20 @@ class MediaExplorerPanel extends HTMLElement {
     this.shadowRoot.append(this.confirmDialog);
   }
 
-  confirmDelete(items) {
-    this.confirmTitle.textContent =
-      items.length === 1 ? this.t("deleteOne", items[0].title) : this.t("deleteMany", items.length.toLocaleString(this.locale));
+  confirmDelete(items, folders) {
+    const number = (value) => value.toLocaleString(this.locale);
+    const [first] = items;
+    if (items.length === 1) this.confirmTitle.textContent = this.t(first.type === "folder" ? "deleteFolder" : "deleteOne", first.title);
+    else this.confirmTitle.textContent = this.t(folders.length ? "deleteMixed" : "deleteMany", number(items.length));
+    const text = [];
+    const files = folders.reduce((sum, { info }) => sum + info.files, 0);
+    const other = folders.reduce((sum, { info }) => sum + info.other, 0);
+    if (files) text.push(this.t("folderFiles", number(files)));
+    else if (items.length === 1 && folders.length && !folders[0].info.is_link) text.push(this.t("folderEmpty"));
+    if (other) text.push(this.t("folderOther", number(other)));
+    for (const { item, info } of folders) if (info.is_link) text.push(this.t("folderLink", item.title));
+    text.push(this.t("deleteHint"));
+    this.confirmText.textContent = text.join("\n");
     this.confirmDialog.returnValue = "";
     this.confirmDialog.showModal();
     return new Promise((resolve) => {
@@ -898,18 +923,39 @@ class MediaExplorerPanel extends HTMLElement {
 
   /** Asks, deletes, and returns an error text if something is left over. */
   async deleteItems(items) {
-    if (this.deleting || !(await this.confirmDelete(items))) return undefined;
+    if (this.deleting) return undefined;
     this.deleting = true;
     this.updateSelection();
+    const { currentId } = this;
+    const folders = [];
+    let confirmed = false;
+    try {
+      for (const item of items) {
+        if (item.type !== "folder") continue;
+        try {
+          folders.push({ item, info: await this._hass.callWS({ type: "media_explorer/folder_info", media_id: item.id }) });
+        } catch (err) {
+          return this.t("deleteFailed", item.title, this.deleteError(err));
+        }
+      }
+      // Counting can take a while: do not ask about a folder that was left
+      if (this.isConnected && this.currentId === currentId) confirmed = await this.confirmDelete(items, folders);
+    } finally {
+      if (!confirmed) {
+        this.deleting = false;
+        this.updateSelection();
+      }
+    }
+    if (!confirmed) return undefined;
     const gone = new Set();
     const failed = [];
     for (const item of items) {
       try {
-        await this._hass.callWS({ type: "media_explorer/delete", media_id: item.id });
+        await this._hass.callWS({ type: "media_explorer/delete", media_id: item.id, folder: item.type === "folder" });
         gone.add(item.id);
       } catch (err) {
         if (err.code === "not_found") gone.add(item.id); // Someone else was faster
-        else failed.push({ item, message: err.message || err.code || String(err) });
+        else failed.push({ item, message: this.deleteError(err) });
       }
     }
     this.deleting = false;
@@ -920,6 +966,10 @@ class MediaExplorerPanel extends HTMLElement {
     return failed.length === 1
       ? this.t("deleteFailed", item.title, message)
       : this.t("deleteManyFailed", failed.length.toLocaleString(this.locale), message);
+  }
+
+  deleteError(err) {
+    return err.code === "protected_folder" ? this.t("protectedFolder") : err.message || err.code || String(err);
   }
 
   async deleteSelected() {
