@@ -16,6 +16,7 @@ const FEATURE_ENQUEUE = 2097152;
 const QUEUE_LIMIT = 200;
 const INTERVALS = [3, 5, 10, 30, 60]; // Seconds, also in api.py
 const IDLE_TIME = 3000;
+const MIN_SLIDE_TIME = 1000;
 const TOAST_TIME = 10000;
 const PROGRESS_STEP = 10; // Seconds of video between saving the position
 
@@ -2088,6 +2089,7 @@ class MediaExplorerPanel extends HTMLElement {
     this.nextButton.hidden = index === this.playlist.length - 1;
     this.downloadLink.hidden = true;
     this.loadingSlide = true;
+    this.slideStart = performance.now();
     clearTimeout(this.slideTimer);
     const place = (node) => {
       this.media.replaceChildren(node);
@@ -2119,7 +2121,7 @@ class MediaExplorerPanel extends HTMLElement {
         try {
           await image.decode();
         } catch {
-          return; // Reported by onerror
+          // Shown as far as it goes; without any picture, onerror says so
         }
         if (this.showing !== showing) return;
       }
@@ -2223,7 +2225,9 @@ class MediaExplorerPanel extends HTMLElement {
     if (!this.slideshow || this.slideshow.paused || this.loadingSlide) return;
     const player = this.media.querySelector("video, audio");
     if (player && !player.ended) return;
-    this.slideTimer = setTimeout(() => this.nextSlide(), player ? 0 : this.prefs.interval * 1000);
+    // Not at once after very short or damaged recordings, which would race through the folder
+    const rest = Math.max(0, MIN_SLIDE_TIME - (performance.now() - this.slideStart));
+    this.slideTimer = setTimeout(() => this.nextSlide(), player ? rest : this.prefs.interval * 1000);
   }
 
   /** After the last file it starts again. */
