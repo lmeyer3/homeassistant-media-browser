@@ -23,11 +23,12 @@ from .library import (
     list_folder,
     list_recursive,
     media_type,
+    missing_folders,
     parse_id,
 )
 from .thumbnails import ThumbnailCache
 from .trash import Trash
-from .user_data import UserData
+from .user_data import TooManyFavourites, UserData
 
 URL_EXPIRY = timedelta(hours=24)
 CLASS_TO_TYPE = {"image": "image", "video": "video", "movie": "video", "music": "audio"}
@@ -61,11 +62,15 @@ async def ws_browse(
     users: UserData = hass.data[DATA_USERS]
     # Before listing, so that nothing added meanwhile is missed next time
     new_since = users.visit(connection.user.id)
+    stars = users.stars(connection.user.id)
     try:
         if is_local(media_id):
-            result = await _async_browse_local(hass, media_id, msg["recursive"])
+            result = await _async_browse_local(hass, media_id, msg["recursive"], stars)
         else:
             result = await _async_browse_source(hass, media_id)
+        pins = users.pins(connection.user.id)
+        if not media_id:
+            result["pins"] = await _async_check_pins(hass, pins)
     except InvalidMediaId as err:
         connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
     except (FileNotFoundError, NotADirectoryError):
@@ -75,11 +80,35 @@ async def ws_browse(
     except (BrowseError, OSError) as err:
         connection.send_error(msg["id"], "browse_failed", str(err))
     else:
+        for item in result["items"]:
+            if item["id"] in stars:
+                item["starred"] = True
+        result["pinned"] = any(pin["id"] == result["id"] for pin in pins)
         connection.send_result(msg["id"], {**result, "new_since": new_since})
 
 
+async def _async_check_pins(
+    hass: HomeAssistant, pins: list[dict[str, str]]
+) -> list[dict[str, Any]]:
+    """Mark pinned folders that are gone, as far as that can be told."""
+    media_dirs = hass.config.media_dirs
+    folders: dict[str, Path] = {}
+    missing: set[str] = set()
+    for pin in pins:
+        if not is_local(pin["id"]) or pin["id"] == LOCAL_PREFIX:
+            continue
+        try:
+            dir_id, location = parse_id(media_dirs, pin["id"])
+        except InvalidMediaId:  # The media folder is no longer configured
+            missing.add(pin["id"])
+        else:
+            folders[pin["id"]] = Path(media_dirs[dir_id], location)
+    missing |= await hass.async_add_executor_job(missing_folders, folders)
+    return [{**pin, "missing": pin["id"] in missing} for pin in pins]
+
+
 async def _async_browse_local(
-    hass: HomeAssistant, media_id: str, recursive: bool
+    hass: HomeAssistant, media_id: str, recursive: bool, stars: set[str]
 ) -> dict[str, Any]:
     media_dirs = hass.config.media_dirs
     media_id = media_id.rstrip("/")
@@ -100,7 +129,7 @@ async def _async_browse_local(
     truncated = False
     if recursive:
         items, truncated = await hass.async_add_executor_job(
-            list_recursive, path, media_id
+            list_recursive, path, media_id, stars
         )
     else:
         items = await hass.async_add_executor_job(list_folder, path, media_id)
@@ -182,6 +211,7 @@ def ws_set_last(
             vol.Optional("tile"): vol.All(int, vol.Range(min=120, max=400)),
             vol.Optional("kind"): vol.In(("all", "image", "video", "audio")),
             vol.Optional("only_new"): bool,
+            vol.Optional("only_starred"): bool,
             vol.Optional("recursive"): bool,
         },
     }
@@ -196,6 +226,53 @@ def ws_set_folder(
     users: UserData = hass.data[DATA_USERS]
     users.set_folder(connection.user.id, msg["media_id"], msg["settings"])
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/pin",
+        vol.Required("media_id"): vol.All(MEDIA_ID, vol.Length(min=1)),
+        vol.Required("title"): MEDIA_ID,
+        vol.Required("pinned"): bool,
+    }
+)
+@callback
+def ws_pin(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Pin a folder to the top level for the user, or unpin it."""
+    users: UserData = hass.data[DATA_USERS]
+    try:
+        users.pin(connection.user.id, msg["media_id"], msg["title"], msg["pinned"])
+    except TooManyFavourites:
+        connection.send_error(msg["id"], "too_many", "Too many pinned folders")
+    else:
+        connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/star",
+        vol.Required("media_id"): vol.All(MEDIA_ID, vol.Length(min=1)),
+        vol.Required("starred"): bool,
+    }
+)
+@callback
+def ws_star(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Star a file for the user, or remove the star."""
+    users: UserData = hass.data[DATA_USERS]
+    try:
+        users.star(connection.user.id, msg["media_id"], msg["starred"])
+    except TooManyFavourites:
+        connection.send_error(msg["id"], "too_many", "Too many starred files")
+    else:
+        connection.send_result(msg["id"])
 
 
 def _convert(hass: HomeAssistant, child: BrowseMedia) -> dict[str, Any]:

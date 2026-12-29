@@ -14,6 +14,13 @@ SAVE_DELAY = 30  # Spares the SD card; Home Assistant also saves when it stops
 VISIT_BREAK = 30 * 60
 # Those changed longest ago are forgotten first
 MAX_FOLDERS = 500
+# Favourites are never dropped silently, so there is an error instead
+MAX_PINS = 100
+MAX_STARS = 10000
+
+
+class TooManyFavourites(Exception):
+    """The user has to remove a favourite first."""
 
 
 class UserData:
@@ -63,6 +70,40 @@ class UserData:
         folders[media_id] = {**folders.pop(media_id, {}), **settings}
         while len(folders) > MAX_FOLDERS:
             del folders[next(iter(folders))]
+        self._save()
+
+    @callback
+    def pins(self, user_id: str) -> list[dict[str, str]]:
+        """Return the ID and title of the pinned folders."""
+        return self._users.get(user_id, {}).get("pins", [])
+
+    @callback
+    def stars(self, user_id: str) -> set[str]:
+        """Return the IDs of the starred files."""
+        return set(self._users.get(user_id, {}).get("stars", []))
+
+    @callback
+    def pin(self, user_id: str, media_id: str, title: str, pinned: bool) -> None:
+        """Pin or unpin a folder."""
+        pins = [pin for pin in self.pins(user_id) if pin["id"] != media_id]
+        if pinned:
+            if len(pins) >= MAX_PINS:
+                raise TooManyFavourites
+            pins.append({"id": media_id, "title": title})
+        self._users.setdefault(user_id, {})["pins"] = pins
+        self._save()
+
+    @callback
+    def star(self, user_id: str, media_id: str, starred: bool) -> None:
+        """Star or unstar a file."""
+        stars = self._users.setdefault(user_id, {}).setdefault("stars", [])
+        if media_id in stars:
+            if not starred:
+                stars.remove(media_id)
+        elif starred:
+            if len(stars) >= MAX_STARS:
+                raise TooManyFavourites
+            stars.append(media_id)
         self._save()
 
     @callback

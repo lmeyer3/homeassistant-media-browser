@@ -3,14 +3,19 @@
 import pytest
 import voluptuous as vol
 
-from custom_components.media_explorer import user_data
+from custom_components.media_explorer import library, user_data
 from custom_components.media_explorer.api import (
+    _async_check_pins,
     ws_browse,
+    ws_delete,
+    ws_pin,
     ws_set_folder,
     ws_set_last,
+    ws_star,
+    ws_trash_restore,
     ws_user_data,
 )
-from custom_components.media_explorer.const import DATA_USERS
+from custom_components.media_explorer.const import DATA_USERS, LOCAL_PREFIX
 from custom_components.media_explorer.user_data import VISIT_BREAK, UserData
 from homeassistant.auth import EVENT_USER_REMOVED
 
@@ -151,5 +156,95 @@ def test_rejects_unknown_settings(run, root, settings) -> None:
     async def test(client):
         with pytest.raises(vol.Invalid):
             await client.call(ws_set_folder, media_id=root, settings=settings)
+
+    run(test)
+
+
+def test_pinned_folders(run, media, root) -> None:
+    """Pins show at the top level of this user, also if the folder is gone."""
+
+    async def test(client):
+        # The top level needs Home Assistant's media sources, so ask for the pins only
+        async def pins():
+            users = client.hass.data[DATA_USERS]
+            return await _async_check_pins(client.hass, users.pins(client.user.id))
+
+        sub = {"media_id": f"{root}/sub", "title": "sub"}
+        gone = {"media_id": f"{LOCAL_PREFIX}/removed/x", "title": "x"}
+        other = {"media_id": "media-source://camera", "title": "Camera"}
+        for pin in (sub, sub, gone, other):
+            await client.call(ws_pin, **pin, pinned=True)
+        assert (await client.call(ws_browse, media_id=f"{root}/sub"))["pinned"]
+        assert not (await client.call(ws_browse, media_id=root))["pinned"]
+        await _restart(client)
+        assert [(pin["title"], pin["missing"]) for pin in await pins()] == [
+            ("sub", False),
+            ("x", True),
+            ("Camera", False),
+        ]
+        (media / "sub").rename(media / "renamed")
+        assert (await pins())[0]["missing"]
+        for pin in (sub, gone, gone):
+            assert await client.call(ws_pin, **pin, pinned=False) is None
+        assert [pin["title"] for pin in await pins()] == ["Camera"]
+        client.user.id = "ben"
+        assert await pins() == []
+
+    run(test)
+
+
+def test_starred_files(run, media, root) -> None:
+    """Stars belong to one user and survive the trash; missing files do no harm."""
+
+    async def test(client):
+        async def starred(**message):
+            result = await client.call(ws_browse, media_id=root, **message)
+            return [item["title"] for item in result["items"] if item.get("starred")]
+
+        for name in ("a.jpg", "a.jpg", "sub/c.mp3", "missing.jpg"):
+            await client.call(ws_star, media_id=f"{root}/{name}", starred=True)
+        await _restart(client)
+        assert await starred() == ["a.jpg"]
+        assert sorted(await starred(recursive=True)) == ["a.jpg", "c.mp3"]
+        result = await client.call(ws_delete, media_id=f"{root}/a.jpg")
+        assert await starred() == []
+        await client.call(ws_trash_restore, trash_id=result["trash_id"])
+        assert await starred() == ["a.jpg"]
+        for name in ("a.jpg", "a.jpg", "missing.jpg"):
+            await client.call(ws_star, media_id=f"{root}/{name}", starred=False)
+        assert await starred() == []
+        client.user.id = "ben"
+        assert await starred(recursive=True) == []
+
+    run(test)
+
+
+def test_starred_files_are_never_cut_off(run, root, monkeypatch) -> None:
+    """The limit for "Include subfolders" leaves out other files first."""
+    monkeypatch.setattr(library, "MAX_RECURSIVE_ITEMS", 2)
+
+    async def test(client):
+        await client.call(ws_star, media_id=f"{root}/a.jpg", starred=True)
+        result = await client.call(ws_browse, media_id=root, recursive=True)
+        assert [item["title"] for item in result["items"]] == ["a.jpg", "d.png"]
+        assert result["truncated"]
+
+    run(test)
+
+
+def test_too_many_favourites(run, root, monkeypatch) -> None:
+    """Old favourites are kept rather than dropped."""
+    monkeypatch.setattr(user_data, "MAX_PINS", 1)
+    monkeypatch.setattr(user_data, "MAX_STARS", 1)
+
+    async def test(client):
+        for command, extra in (
+            (ws_pin, {"title": "", "pinned": True}),
+            (ws_star, {"starred": True}),
+        ):
+            assert await client.call(command, media_id="a", **extra) is None
+            assert await client.call(command, media_id="b", **extra) == "too_many"
+            assert await client.call(command, media_id="a", **extra) is None
+        assert client.hass.data[DATA_USERS].stars("anna") == {"a"}
 
     run(test)

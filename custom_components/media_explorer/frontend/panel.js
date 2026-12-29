@@ -6,7 +6,7 @@ const LOCAL_PREFIX = "media-source://media_source";
 // Written by versions that had one setting for all folders; still the default
 const PREFS_KEY = "media-explorer-prefs";
 const DEFAULTS = { sort: "mtime", descending: true, view: "grid", tile: 200 };
-const FILTERS = { kind: "all", only_new: false, recursive: false };
+const FILTERS = { kind: "all", only_new: false, only_starred: false, recursive: false };
 const CRUMBS_KEY = "media-explorer-titles";
 const PAGE_SIZE = 150;
 const PARALLEL_THUMBNAILS = 6;
@@ -33,6 +33,9 @@ const ICONS = {
   video: "M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z",
   music: "M21,3V15.5A3.5,3.5 0 0,1 17.5,19A3.5,3.5 0 0,1 14,15.5A3.5,3.5 0 0,1 17.5,12C18.04,12 18.55,12.12 19,12.34V6.47L9,8.6V17.5A3.5,3.5 0 0,1 5.5,21A3.5,3.5 0 0,1 2,17.5A3.5,3.5 0 0,1 5.5,14C6.04,14 6.55,14.12 7,14.34V6L21,3Z",
   file: "M13,9V3.5L18.5,9M6,2C4.89,2 4,2.89 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2H6Z",
+  pin: "M16,12V4H17V2H7V4H8V12L6,14V16H11.2V22H12.8V16H18V14L16,12Z",
+  star: "M12,17.27L18.18,21L16.54,13.97L22,9.24L14.81,8.62L12,2L9.19,8.62L2,9.24L7.45,13.97L5.82,21L12,17.27Z",
+  starOutline: "M12,15.39L8.24,17.66L9.23,13.38L5.91,10.5L10.29,10.13L12,6.09L13.71,10.13L18.09,10.5L14.77,13.38L15.76,17.66M22,9.24L14.81,8.63L12,2L9.19,8.63L2,9.24L7.45,13.97L5.82,21L12,17.27L18.18,21L16.54,13.97L22,9.24Z",
   calendar: "M19,19H5V8H19M16,1V3H8V1H6V3H5C3.89,3 3,3.89 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5C21,3.89 20.1,3 19,3H18V1M17,12H12V17H17V12Z",
   close: "M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z",
   chevronLeft: "M15.41,16.58L10.83,12L15.41,7.41L14,6L8,12L14,18L15.41,16.58Z",
@@ -65,6 +68,15 @@ const STRINGS = {
     list: "List",
     tile: "Thumbnail size",
     recursive: "Include subfolders",
+    pin: "Pin this folder",
+    pinned: "Pinned",
+    unpin: "Unpin",
+    pinGone: "not found",
+    star: "Star",
+    starred: "Starred",
+    onlyStarred: "Only starred files",
+    noStarred: "There are no starred files here.",
+    notSaved: "Could not save this: {0}",
     folderGone: "“{0}” is no longer there.",
     jump: "Jump to date",
     noFilesOn: "No files on {0}. Showing the next day that has some.",
@@ -144,6 +156,15 @@ const STRINGS = {
     list: "Liste",
     tile: "Größe der Vorschaubilder",
     recursive: "Unterordner einbeziehen",
+    pin: "Diesen Ordner anheften",
+    pinned: "Angeheftet",
+    unpin: "Nicht mehr anheften",
+    pinGone: "nicht gefunden",
+    star: "Mit Stern markieren",
+    starred: "Mit Stern",
+    onlyStarred: "Nur Dateien mit Stern",
+    noStarred: "Hier gibt es keine Dateien mit Stern.",
+    notSaved: "Das konnte nicht gespeichert werden: {0}",
     folderGone: "„{0}“ ist nicht mehr vorhanden.",
     jump: "Zu Datum springen",
     noFilesOn: "Keine Dateien am {0}. Angezeigt wird der nächste Tag mit Dateien.",
@@ -269,6 +290,28 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; overscroll-behav
 .thumb .new { position: absolute; right: 6px; top: 6px; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 500;
   background: var(--primary-color); color: var(--text-primary-color, #fff); }
 .badge svg { width: 18px; height: 18px; }
+.thumb .star { display: none; position: absolute; left: 6px; bottom: 6px; padding: 3px; border-radius: 50%;
+  background: rgba(0,0,0,.6); color: #ffc107; }
+.starred .star { display: block; }
+.star svg { width: 18px; height: 18px; }
+.list .star { left: 2px; bottom: 2px; padding: 1px; }
+.list .star svg { width: 14px; height: 14px; }
+.pins { margin: 0 0 20px; }
+.pins h2 { margin: 0 0 8px; font-size: 15px; font-weight: 500; }
+.pins ul { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.pins li { display: flex; max-width: 100%; border: 1px solid var(--divider-color); border-radius: 8px; overflow: hidden;
+  background: var(--card-background-color); }
+.pins li > button { display: flex; align-items: center; min-height: 44px; }
+.pins li > button:hover { background: rgba(127,127,127,.12); }
+.pins li > button:focus-visible { outline-offset: -2px; }
+.pins .open { gap: 8px; min-width: 0; padding: 0 4px 0 12px; text-align: left; }
+.pins .open > svg { flex: none; color: var(--primary-color); }
+.pins .open > div { min-width: 0; }
+.pins .missing > svg { opacity: .4; }
+.pins .unpin { flex: none; width: 40px; justify-content: center; color: var(--secondary-text-color); }
+.pins .unpin svg { width: 18px; height: 18px; }
+.pin[aria-pressed=false] svg { opacity: .55; }
+.bar [aria-pressed=true] { color: #ffc107; }
 .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .meta { color: var(--secondary-text-color); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .day { margin: 0; padding: 12px 0 0; font-size: 15px; font-weight: 500; }
@@ -629,6 +672,18 @@ class MediaExplorerPanel extends HTMLElement {
       },
       this.t("new"),
     );
+    this.starredButton = el(
+      "button",
+      {
+        type: "button",
+        className: "text-button filter",
+        title: this.t("onlyStarred"),
+        onclick: () => this.savePrefs({ only_starred: !this.prefs.only_starred }),
+      },
+      this.t("starred"),
+    );
+    this.pinButton = iconButton("pin", this.t("pin"), () => this.togglePin(), "icon pin");
+    this.pinButton.hidden = true;
     this.sortSelect = el("select", {
       title: this.t("sort"),
       "aria-label": this.t("sort"),
@@ -694,13 +749,14 @@ class MediaExplorerPanel extends HTMLElement {
 
     this.shadowRoot.append(
       el("style", {}, STYLE),
-      el("header", {}, this.menuButton, this.nav, iconButton("refresh", this.t("refresh"), () => this.load(this.currentId))),
+      el("header", {}, this.menuButton, this.nav, this.pinButton, iconButton("refresh", this.t("refresh"), () => this.load(this.currentId))),
       el(
         "div",
         { className: "controls" },
         el("div", { className: "search" }, icon("magnify"), this.searchInput),
         this.kindGroup,
         this.newButton,
+        this.starredButton,
         el("div", { className: "group" }, this.sortSelect, this.orderButton),
         this.dateLabel,
         el("div", { className: "group" }, this.gridButton, this.listButton),
@@ -789,6 +845,7 @@ class MediaExplorerPanel extends HTMLElement {
       this.dateInput.value = "";
       this.loadView(id);
       this.folder = undefined;
+      this.pinButton.hidden = true;
       this.renderCrumbs();
     }
     if (!quiet) {
@@ -853,6 +910,7 @@ class MediaExplorerPanel extends HTMLElement {
       (item) =>
         (this.prefs.kind === "all" || item.type === this.prefs.kind || item.type === "folder") &&
         (!this.prefs.only_new || this.isNew(item)) &&
+        (!this.prefs.only_starred || (item.starred && item.type !== "folder")) &&
         (!needle || item.title.toLocaleLowerCase().includes(needle)),
     );
     const { sort, descending } = this.sorting;
@@ -921,6 +979,10 @@ class MediaExplorerPanel extends HTMLElement {
     this.orderButton.hidden = sort === "source";
     for (const button of this.kindButtons) button.setAttribute("aria-pressed", button.value === this.prefs.kind);
     this.kindGroup.hidden = !this.items.some((item) => ["image", "video", "audio"].includes(item.type));
+    this.pinButton.hidden = !this.currentId;
+    this.pinButton.setAttribute("aria-pressed", Boolean(this.folder.pinned));
+    this.starredButton.setAttribute("aria-pressed", this.prefs.only_starred);
+    this.starredButton.hidden = !this.prefs.only_starred && this.items.every((item) => item.type === "folder");
     this.newButton.setAttribute("aria-pressed", this.prefs.only_new);
     this.newButton.hidden = !this.prefs.only_new && !this.items.some((item) => item.type !== "folder" && item.mtime !== undefined);
     this.gridButton.setAttribute("aria-pressed", this.prefs.view === "grid");
@@ -946,7 +1008,10 @@ class MediaExplorerPanel extends HTMLElement {
     const total = this.visible.length;
     this.count.textContent = total === 1 ? this.t("item") : this.t("items", total.toLocaleString(this.locale));
     if (!total) {
-      this.showMessage(this.t(this.prefs.only_new && !this.items.some((item) => this.isNew(item)) ? "noNew" : this.items.length ? "noMatch" : "empty"));
+      let text = this.items.length ? "noMatch" : "empty";
+      if (this.prefs.only_new && !this.items.some((item) => this.isNew(item))) text = "noNew";
+      else if (this.prefs.only_starred && !this.items.some((item) => item.starred)) text = "noStarred";
+      this.showMessage(this.t(text));
       return;
     }
     this.stopHover();
@@ -987,15 +1052,105 @@ class MediaExplorerPanel extends HTMLElement {
     const note = this.folder.truncated
       ? el("p", { className: "note" }, this.t("truncated", this.items.length.toLocaleString(this.locale)))
       : null;
-    this.content.replaceChildren(...[note, list, end].filter(Boolean));
+    this.content.replaceChildren(...[this.renderPins(), note, list, end].filter(Boolean));
     this.content.scrollTop = scrollTop;
   }
+
+  // ----------------------------------------------------------- Favourites
+
+  /** The pinned folders, which the top level shows first. */
+  renderPins() {
+    const { pins } = this.folder;
+    if (!pins?.length) return null;
+    return el(
+      "section",
+      { className: "pins", "aria-labelledby": "pins-title" },
+      el("h2", { id: "pins-title" }, this.t("pinned")),
+      el(
+        "ul",
+        {},
+        ...pins.map((pin) => {
+          // Folders of a camera often have the same names, so show where they are
+          const above = pin.id.startsWith(`${LOCAL_PREFIX}/`) ? pin.id.slice(LOCAL_PREFIX.length + 1).split("/").slice(0, -1).join("/") : "";
+          const meta = pin.missing ? this.t("pinGone") : above;
+          return el(
+            "li",
+            {},
+            el(
+              "button",
+              { type: "button", className: `open${pin.missing ? " missing" : ""}`, title: above ? `${above}/${pin.title}` : pin.title, onclick: () => this.openPin(pin) },
+              icon("folder"),
+              el("div", {}, el("div", { className: "name" }, pin.title), meta ? el("div", { className: "meta" }, meta) : null),
+            ),
+            iconButton("close", `${this.t("unpin")}: ${pin.title}`, () => this.unpin(pin), "unpin"),
+          );
+        }),
+      ),
+    );
+  }
+
+  openPin({ id, title }) {
+    this.crumbs[id] = { parent: "", ...this.crumbs[id], title };
+    writeJson(sessionStorage, CRUMBS_KEY, this.crumbs);
+    this.navigate(id); // If it is gone, this opens the nearest folder above
+  }
+
+  /** Saves a favourite and returns if that worked. */
+  async saveFavourite(message) {
+    try {
+      await this._hass.callWS(message);
+      return true;
+    } catch (err) {
+      this.showToast(this.t("notSaved", err.message || err.code || err));
+      return false;
+    }
+  }
+
+  async togglePin() {
+    const { folder } = this;
+    if (!folder) return;
+    const title = this.trail(this.currentId).pop().title;
+    const pinned = !folder.pinned;
+    if (!(await this.saveFavourite({ type: "media_explorer/pin", media_id: folder.id, title, pinned }))) return;
+    folder.pinned = pinned;
+    if (this.folder === folder) this.pinButton.setAttribute("aria-pressed", pinned);
+  }
+
+  async unpin(pin) {
+    const { folder } = this;
+    if (!(await this.saveFavourite({ type: "media_explorer/pin", media_id: pin.id, title: pin.title, pinned: false }))) return;
+    const index = folder.pins.indexOf(pin);
+    folder.pins = folder.pins.filter((other) => other !== pin);
+    if (this.folder !== folder) return;
+    this.render(true);
+    const rest = this.content.querySelectorAll(".unpin");
+    (rest[Math.min(index, rest.length - 1)] || this.content.querySelector(".item"))?.focus();
+  }
+
+  async toggleStar() {
+    const item = this.playlist[this.index];
+    const starred = !item.starred;
+    if (!(await this.saveFavourite({ type: "media_explorer/star", media_id: item.id, starred }))) return;
+    // The list may have been loaded again since the viewer was opened
+    for (const other of [item, ...this.items]) if (other.id === item.id) other.starred = starred;
+    if (this.playlist[this.index] === item) this.renderStar(item);
+    if (this.prefs.only_starred) this.render(true);
+    else for (const button of this.list.querySelectorAll(".item")) button.classList.toggle("starred", Boolean(button.item.starred));
+  }
+
+  renderStar(item) {
+    this.starButton.replaceChildren(icon(item.starred ? "star" : "starOutline"));
+    this.starButton.setAttribute("aria-pressed", Boolean(item.starred));
+  }
+
+  // ---------------------------------------------------------------- Items
 
   renderItem(item) {
     const isFolder = item.type === "folder";
     const thumb = el("div", { className: "thumb" }, icon({ folder: "folder", image: "image", video: "video", audio: "music" }[item.type] || "file"));
     if (item.type === "video") thumb.append(el("span", { className: "badge" }, icon("play")));
     if (this.isNew(item)) thumb.append(el("span", { className: "new" }, this.t("new")));
+    if (!isFolder) thumb.append(el("span", { className: "star", role: "img", "aria-label": this.t("starred") }, icon("star")));
     thumb.append(el("span", { className: "mark" }, icon("check")));
     if (item.thumbnail) {
       if (isFolder) thumb.classList.add("contain");
@@ -1010,7 +1165,7 @@ class MediaExplorerPanel extends HTMLElement {
     const name = item.folder ? `${item.folder}/${item.title}` : item.title;
     const button = el(
       "button",
-      { type: "button", className: `item ${item.type}`, title: name, onclick: (ev) => this.activate(item, ev.shiftKey) },
+      { type: "button", className: `item ${item.type}${item.starred ? " starred" : ""}`, title: name, onclick: (ev) => this.activate(item, ev.shiftKey) },
       thumb,
       el(
         "div",
@@ -1524,6 +1679,7 @@ class MediaExplorerPanel extends HTMLElement {
     this.viewerMeta = el("div", { className: "meta" });
     this.playerSelect = el("select", { "aria-label": this.t("playOn"), onchange: () => this.playOn() });
     this.downloadLink = el("a", { className: "icon", title: this.t("download"), "aria-label": this.t("download"), style: "color:inherit" }, icon("download"));
+    this.starButton = iconButton("starOutline", this.t("star"), () => this.toggleStar());
     this.deleteButton = iconButton("delete", this.t("delete"), () => this.deleteShown());
     this.previousButton = iconButton("chevronLeft", this.t("previous"), () => this.show(this.index - 1), "icon arrow previous");
     this.nextButton = iconButton("chevronRight", this.t("next"), () => this.show(this.index + 1), "icon arrow next");
@@ -1565,6 +1721,7 @@ class MediaExplorerPanel extends HTMLElement {
         iconButton("close", this.t("close"), () => this.closeViewer()),
         el("div", { className: "text" }, this.viewerName, this.viewerMeta),
         this.playerSelect,
+        this.starButton,
         this.downloadLink,
         this.deleteButton,
       ),
@@ -1607,6 +1764,7 @@ class MediaExplorerPanel extends HTMLElement {
       .filter(Boolean)
       .join(" · ");
     this.status.textContent = "";
+    this.renderStar(item);
     this.previousButton.hidden = index === 0;
     this.nextButton.hidden = index === this.playlist.length - 1;
     this.downloadLink.hidden = true;

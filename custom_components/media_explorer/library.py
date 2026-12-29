@@ -3,7 +3,7 @@
 Everything here does blocking I/O and must run in the executor.
 """
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Container, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 import mimetypes
 import os
@@ -102,8 +102,18 @@ def list_folder(path: Path, media_id: str) -> list[dict[str, Any]]:
     return [item for item, _ in _scan(str(path), media_id.rstrip("/"))]
 
 
-def list_recursive(path: Path, media_id: str) -> tuple[list[dict[str, Any]], bool]:
-    """List all files below a folder, and if older ones had to be left out."""
+def missing_folders(folders: Mapping[str, Path]) -> set[str]:
+    """Return the IDs of the folders that do not exist."""
+    return {media_id for media_id, path in folders.items() if not path.is_dir()}
+
+
+def list_recursive(
+    path: Path, media_id: str, keep: Container[str] = ()
+) -> tuple[list[dict[str, Any]], bool]:
+    """List all files below a folder, and if older ones had to be left out.
+
+    Files with an ID in keep are never left out.
+    """
     items: list[dict[str, Any]] = []
     root = media_id.rstrip("/")
     pending = [(str(path), root)]
@@ -127,7 +137,7 @@ def list_recursive(path: Path, media_id: str) -> tuple[list[dict[str, Any]], boo
                 raise
     if len(items) <= MAX_RECURSIVE_ITEMS:
         return items, False
-    items.sort(key=lambda item: item["mtime"], reverse=True)
+    items.sort(key=lambda item: (item["id"] in keep, item["mtime"]), reverse=True)
     return items[:MAX_RECURSIVE_ITEMS], True
 
 

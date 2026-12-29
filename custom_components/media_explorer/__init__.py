@@ -17,9 +17,11 @@ from .api import (
     ws_browse,
     ws_delete,
     ws_folder_info,
+    ws_pin,
     ws_resolve,
     ws_set_folder,
     ws_set_last,
+    ws_star,
     ws_trash_delete,
     ws_trash_list,
     ws_trash_restore,
@@ -44,9 +46,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     websocket_api.async_register_command(hass, ws_browse)
     websocket_api.async_register_command(hass, ws_delete)
     websocket_api.async_register_command(hass, ws_folder_info)
+    websocket_api.async_register_command(hass, ws_pin)
     websocket_api.async_register_command(hass, ws_resolve)
     websocket_api.async_register_command(hass, ws_set_folder)
     websocket_api.async_register_command(hass, ws_set_last)
+    websocket_api.async_register_command(hass, ws_star)
     websocket_api.async_register_command(hass, ws_trash_delete)
     websocket_api.async_register_command(hass, ws_trash_list)
     websocket_api.async_register_command(hass, ws_trash_restore)
