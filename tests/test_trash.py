@@ -9,10 +9,11 @@ import time
 from aiohttp import web
 import pytest
 
-from custom_components.media_explorer import library
+from custom_components.media_explorer import library, trash as trash_module
 from custom_components.media_explorer.api import (
     ws_browse,
     ws_delete,
+    ws_delete_forever,
     ws_folder_info,
     ws_trash_delete,
     ws_trash_list,
@@ -316,6 +317,7 @@ def test_administrators_only(run, media, root) -> None:
         client.user.is_admin = False
         for command, message in (
             (ws_delete, {"media_id": f"{root}/b.mp4"}),
+            (ws_delete_forever, {"media_id": f"{root}/b.mp4"}),
             (ws_folder_info, {"media_id": f"{root}/sub"}),
             (ws_trash_list, {}),
             (ws_trash_restore, {"trash_id": item["id"]}),
@@ -328,7 +330,8 @@ def test_administrators_only(run, media, root) -> None:
     run(test)
 
 
-def test_refuses_what_must_stay(run, media, root) -> None:
+@pytest.mark.parametrize("delete", [ws_delete, ws_delete_forever])
+def test_refuses_what_must_stay(run, media, root, delete) -> None:
     """Only media files, and folders without protected paths, can be deleted."""
 
     async def test(client):
@@ -341,12 +344,12 @@ def test_refuses_what_must_stay(run, media, root) -> None:
             ("/a.jpg", True, "not_found"),
             ("/../a.jpg", False, "invalid_format"),
         ):
-            result = await client.call(ws_delete, media_id=root + name, folder=folder)
+            result = await client.call(delete, media_id=root + name, folder=folder)
             assert result == error
         client.hass.config.media_dirs["other"] = str(media / "sub" / "deep")
         for folder in ("sub", "sub/deep"):
             result = await client.call(
-                ws_delete, media_id=f"{root}/{folder}", folder=True
+                delete, media_id=f"{root}/{folder}", folder=True
             )
             assert result == "protected_folder"
         assert (media / "sub" / "deep" / "d.png").exists()
@@ -432,5 +435,65 @@ def test_core_media_source_refuses_the_trash(run, media, root) -> None:
         # Should core ever allow the ~, hidden names still do not get listed
         listing = source._browse_media("local", TRASH_DIR)
         assert listing.children == []
+
+    run(test)
+
+
+@pytest.mark.parametrize("code", [errno.ENOSPC, errno.EDQUOT])
+@pytest.mark.parametrize("fails", ["mkdir", "open"])
+def test_full_drive(run, media, root, monkeypatch, fails, code) -> None:
+    """Nothing is deleted for good unless that is asked for explicitly."""
+    before = _tree(media)
+
+    def _full(*_, **__):
+        raise OSError(code, os.strerror(code))
+
+    async def test(client):
+        cache = client.hass.data[DATA_CACHE]
+        cache._dir.mkdir(parents=True)
+        (thumbnail := cache._dir / cache._key(media / "sub/deep/d.png")).touch()
+        if fails == "mkdir":
+            monkeypatch.setattr(Path, "mkdir", _full)
+        else:  # There is space for the folder, but not for the file in it
+            monkeypatch.setattr(trash_module.os, "fsync", _full)
+        items = ((f"{root}/a.jpg", False), (f"{root}/sub", True))
+        for media_id, folder in items:
+            result = await client.call(ws_delete, media_id=media_id, folder=folder)
+            assert result == "no_space"
+        assert _tree(media) == before
+        assert thumbnail.exists()
+        for media_id, folder in items:
+            result = await client.call(
+                ws_delete_forever, media_id=media_id, folder=folder
+            )
+            assert result == {"trash_id": None}
+        assert _tree(media) == {"b.mp4", ".hidden.jpg", "notes.txt"}
+        assert not thumbnail.exists()
+        assert await _trash(client) == []
+
+    run(test)
+
+
+def test_delete_forever_keeps_link_targets(run, media, root) -> None:
+    """Without the trash, too, only the link goes."""
+    (media / "folder").symlink_to("sub")
+
+    async def test(client):
+        await client.call(ws_delete_forever, media_id=f"{root}/folder", folder=True)
+        assert not (media / "folder").is_symlink()
+        assert (media / "sub" / "c.mp3").exists()
+
+    run(test)
+
+
+def test_other_errors_do_not_offer_deleting_forever(
+    run, media, root, monkeypatch
+) -> None:
+    """A read-only drive, for example, is just an error."""
+    _failing_rename(monkeypatch, lambda *_: True, errno.EROFS)
+
+    async def test(client):
+        result = await client.call(ws_delete, media_id=f"{root}/a.jpg")
+        assert result == "delete_failed"
 
     run(test)

@@ -18,6 +18,7 @@ from collections.abc import Iterator
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
+import errno
 import json
 import logging
 import os
@@ -48,6 +49,10 @@ _LOGGER = logging.getLogger(__name__)
 TRASH_DIR = ".media_explorer~trash"  # The ~ is what keeps other users out
 TRASH_MAX_AGE = 30 * 86400  # The panel's texts mention the 30 days
 VALID_ID = re.compile(r"[0-9a-f]{32}")
+
+
+class NoSpace(Exception):
+    """The drive is too full to put anything in the trash."""
 
 
 @dataclass
@@ -90,7 +95,10 @@ class Trash:
         )
 
     async def async_delete(self, media_id: str, is_folder: bool) -> str:
-        """Move a media file or a folder to the trash and return its trash ID."""
+        """Move a media file or a folder to the trash and return its trash ID.
+
+        Raises NoSpace if the drive is too full even for that.
+        """
         root, location = self._parse(media_id, is_folder)
         async with self._lock:
             trash_id, base = await self._hass.async_add_executor_job(
@@ -103,6 +111,14 @@ class Trash:
                     self._extra.append(extra)
                     await self._store.async_save(self._extra)
         return trash_id
+
+    async def async_delete_forever(self, media_id: str, is_folder: bool) -> None:
+        """Delete a media file or a folder without the trash."""
+        root, location = self._parse(media_id, is_folder)
+        async with self._lock:
+            await self._hass.async_add_executor_job(
+                self._delete_forever, root / location, is_folder
+            )
 
     async def async_list(self) -> list[dict[str, Any]]:
         """List everything in the trash, latest first."""
@@ -168,17 +184,31 @@ class Trash:
         return [self._hass.config.config_dir, *media_dirs.values(), *trashes]
 
     def _delete(self, root: Path, location: str, is_folder: bool) -> tuple[str, str]:
-        source = root / location
-        if is_folder:
-            files = inspect_folder(source, self._protected()).media
-        elif source.is_file():
-            files = [source]
-        else:
-            raise FileNotFoundError(source)
+        files = self._check(root / location, is_folder)
         keys = self._cache.keys(files)
         result = _move_to_trash(root, location, is_folder)
         self._cache.forget(keys)
         return result
+
+    def _delete_forever(self, source: Path, is_folder: bool) -> None:
+        keys = {
+            file: key
+            for file in self._check(source, is_folder)
+            for key in self._cache.keys([file])
+        }
+        try:
+            _remove(source)
+        finally:
+            # Deleting a folder may stop halfway
+            self._cache.forget(key for file, key in keys.items() if not file.exists())
+
+    def _check(self, source: Path, is_folder: bool) -> list[Path]:
+        """Return the media files that would go, or refuse it."""
+        if is_folder:
+            return inspect_folder(source, self._protected()).media
+        if source.is_file():
+            return [source]
+        raise FileNotFoundError(source)
 
     @staticmethod
     def _list(bases: list[tuple[str, Path]]) -> list[dict[str, Any]]:
@@ -222,6 +252,8 @@ def _move_to_trash(root: Path, location: str, is_folder: bool) -> tuple[str, str
         except FileNotFoundError:
             raise
         except OSError as err:
+            if err.errno in (errno.ENOSPC, errno.EDQUOT):
+                raise NoSpace from err
             # Not writable, or another drive after all, such as a bind mount
             error = err
         else:
@@ -277,10 +309,15 @@ def _restore(item: TrashItem) -> None:
 def _purge(item: TrashItem, protected: list[str]) -> None:
     if item.content.is_dir() and not item.content.is_symlink():
         inspect_folder(item.content, protected)  # Something may be mounted inside
-        shutil.rmtree(item.content)
-    else:
-        item.content.unlink()
+    _remove(item.content)
     _forget(item)
+
+
+def _remove(path: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink()
 
 
 def _info_path(item: TrashItem) -> Path:
