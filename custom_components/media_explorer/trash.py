@@ -19,6 +19,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
 import errno
+from itertools import count
 import json
 import logging
 import os
@@ -124,11 +125,14 @@ class Trash:
         """List everything in the trash, latest first."""
         return await self._hass.async_add_executor_job(self._list, self._bases())
 
-    async def async_restore(self, trash_id: str) -> None:
-        """Move an item back to where it was, unless that place is taken."""
+    async def async_restore(self, trash_id: str, new_name: bool) -> str:
+        """Move an item back to where it was and return its name.
+
+        If the name is taken, this fails or, with new_name, picks a free one.
+        """
         async with self._lock:
-            await self._hass.async_add_executor_job(
-                lambda: _restore(_find(self._bases(), trash_id))
+            return await self._hass.async_add_executor_job(
+                lambda: _restore(_find(self._bases(), trash_id), new_name)
             )
 
     async def async_purge(self, trash_id: str) -> None:
@@ -286,11 +290,33 @@ def _move_in(item: TrashItem, source: Path) -> None:
         raise
 
 
-def _restore(item: TrashItem) -> None:
+class ParentTaken(Exception):
+    """There is a file where the folder of an item was."""
+
+
+def _restore(item: TrashItem, new_name: bool) -> str:
     target = item.base / item.location
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+    except (FileExistsError, NotADirectoryError) as err:
+        raise ParentTaken from err  # Another name for the item would not help
+    stem, suffix = (target.name, "") if item.is_folder else (target.stem, target.suffix)
+    for number in count(2):
+        try:
+            _restore_to(item, target)
+            break
+        except FileExistsError:
+            if not new_name:
+                raise
+            target = target.with_name(f"{stem} ({number}){suffix}")
+    _forget(item)
+    return target.name
+
+
+def _restore_to(item: TrashItem, target: Path) -> None:
+    """Move an item out of the trash, but never over something else."""
     if os.path.lexists(target):
         raise FileExistsError(target)
-    target.parent.mkdir(parents=True, exist_ok=True)
     if item.content.is_dir() and not item.content.is_symlink():
         item.content.rename(target)  # Fails if there is a file or a filled folder
     else:
@@ -303,7 +329,6 @@ def _restore(item: TrashItem) -> None:
                 if target.stat().st_size == 0:
                     target.unlink()
                 raise
-    _forget(item)
 
 
 def _purge(item: TrashItem, protected: list[str]) -> None:

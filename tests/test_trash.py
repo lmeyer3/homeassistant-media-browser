@@ -59,7 +59,8 @@ def test_delete_and_restore_file(run, media, root) -> None:
             "type": "audio",
             "size": 5,
         }
-        assert await client.call(ws_trash_restore, trash_id=item["id"]) is None
+        result = await client.call(ws_trash_restore, trash_id=item["id"])
+        assert result == {"name": "c.mp3"}
         assert (media / "sub/c.mp3").read_bytes() == b"xxxxx"
         assert (media / "sub/c.mp3").stat().st_mtime == 1004
         assert _tree(media) == before
@@ -167,8 +168,74 @@ def test_restore_recreates_parent_folder(run, media, root) -> None:
         folder, file = await _trash(client)
         await client.call(ws_trash_restore, trash_id=file["id"])
         assert (media / "sub/deep/d.png").exists()
+        # Restoring the file has made a new folder with the old name
         result = await client.call(ws_trash_restore, trash_id=folder["id"])
         assert result == "already_exists"
+        result = await client.call(
+            ws_trash_restore, trash_id=folder["id"], new_name=True
+        )
+        assert result == {"name": "sub (2)"}
+        assert _tree(media / "sub") == {"deep", "deep/d.png"}
+        assert _tree(media / "sub (2)") == {"deep", "c.mp3"}
+        assert await _trash(client) == []
+
+    run(test)
+
+
+def test_restore_under_free_name(run, media, root) -> None:
+    """Taken names are skipped, whatever has them, and stay as they are."""
+    (media / "a (2).jpg").mkdir()
+    (media / "a (3).jpg").symlink_to("missing")
+    (media / "sub.v1").mkdir()
+
+    async def test(client):
+        await client.call(ws_delete, media_id=f"{root}/a.jpg")
+        await client.call(ws_delete, media_id=f"{root}/sub.v1", folder=True)
+        folder, file = await _trash(client)
+        (media / "a.jpg").write_text("new")
+        (media / "sub.v1").write_text("a file")
+        result = await client.call(ws_trash_restore, trash_id=file["id"], new_name=True)
+        assert result == {"name": "a (4).jpg"}
+        assert (media / "a (4).jpg").read_bytes() == b"x"
+        assert (media / "a.jpg").read_text() == "new"
+        assert (media / "a (3).jpg").is_symlink()
+        result = await client.call(
+            ws_trash_restore, trash_id=folder["id"], new_name=True
+        )
+        assert result == {"name": "sub.v1 (2)"}
+        assert (media / "sub.v1").read_text() == "a file"
+
+    run(test)
+
+
+def test_new_name_is_only_used_if_needed(run, media, root) -> None:
+    """The old name is preferred."""
+
+    async def test(client):
+        await client.call(ws_delete, media_id=f"{root}/a.jpg")
+        [item] = await _trash(client)
+        result = await client.call(ws_trash_restore, trash_id=item["id"], new_name=True)
+        assert result == {"name": "a.jpg"}
+
+    run(test)
+
+
+@pytest.mark.parametrize("new_name", [False, True])
+def test_file_in_place_of_parent_folder(run, media, root, new_name) -> None:
+    """Another name does not help then, and must not be tried forever."""
+
+    async def test(client):
+        for name in ("sub/c.mp3", "sub/deep/d.png"):
+            await client.call(ws_delete, media_id=f"{root}/{name}")
+        items = await _trash(client)
+        (media / "sub").rename(media / "elsewhere")
+        (media / "sub").write_text("a file")
+        for item in items:
+            result = await client.call(
+                ws_trash_restore, trash_id=item["id"], new_name=new_name
+            )
+            assert result == "parent_taken"
+        assert await _trash(client) == items
 
     run(test)
 

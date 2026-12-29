@@ -28,7 +28,7 @@ from .library import (
     parse_id,
 )
 from .thumbnails import ThumbnailCache
-from .trash import NoSpace, Trash
+from .trash import NoSpace, ParentTaken, Trash
 from .user_data import TooManyFavourites, UserData
 
 URL_EXPIRY = timedelta(hours=24)
@@ -330,6 +330,8 @@ def _send_delete_error(
         code, text = websocket_api.ERR_NOT_FOUND, "File or folder does not exist"
     elif isinstance(err, NoSpace):
         code, text = "no_space", "The drive is too full for the trash"
+    elif isinstance(err, ParentTaken):
+        code, text = "parent_taken", "There is a file where its folder was"
     elif isinstance(err, FileExistsError):
         code, text = "already_exists", "The name is taken"
     else:
@@ -438,7 +440,12 @@ async def ws_trash_list(
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): f"{DOMAIN}/trash/restore", vol.Required("trash_id"): str}
+    {
+        vol.Required("type"): f"{DOMAIN}/trash/restore",
+        vol.Required("trash_id"): str,
+        # If the name is taken: pick a free one instead of reporting that
+        vol.Optional("new_name", default=False): bool,
+    }
 )
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -450,11 +457,11 @@ async def ws_trash_restore(
     """Put a deleted file or folder back where it was."""
     trash: Trash = hass.data[DATA_TRASH]
     try:
-        await trash.async_restore(msg["trash_id"])
-    except OSError as err:
+        name = await trash.async_restore(msg["trash_id"], msg["new_name"])
+    except (ParentTaken, OSError) as err:
         _send_delete_error(connection, msg["id"], err)
     else:
-        connection.send_result(msg["id"])
+        connection.send_result(msg["id"], {"name": name})
 
 
 @websocket_api.websocket_command(
