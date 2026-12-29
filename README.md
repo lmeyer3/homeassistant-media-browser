@@ -66,7 +66,7 @@ subfolders: true
 | `file_type` | `all`, `image`, `video` or `audio` | `all` |
 | `subfolders` | Also show files further down | `true` |
 
-The latest files are those with the latest modification date. The card looks for new ones every minute while it is on screen, and less often if the folder takes long to read. Looking at a dashboard does not count as a visit, so files stay marked as new in the panel.
+The latest files are those with the latest modification date. The card looks for new ones every minute while it is on screen, and less often if the folder takes long to read. Cards that show the same folder share one search for about a minute, so a new file can take up to two minutes to appear; deleted ones disappear the next time the card looks. Looking at a dashboard does not count as a visit, so files stay marked as new in the panel.
 
 ## Links to a file or folder
 

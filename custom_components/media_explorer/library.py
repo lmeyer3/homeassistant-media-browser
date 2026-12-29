@@ -5,7 +5,6 @@ Everything here does blocking I/O and must run in the executor.
 
 from collections.abc import Container, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
-import heapq
 import mimetypes
 import os
 from pathlib import Path
@@ -113,11 +112,16 @@ def missing_folders(folders: Mapping[str, Path]) -> set[str]:
     return {media_id for media_id, path in folders.items() if not path.is_dir()}
 
 
-def _walk(path: Path, media_id: str) -> Iterator[dict[str, Any]]:
-    """Yield all files below a folder."""
+def _walk(
+    path: Path,
+    media_id: str,
+    seen: set[tuple[int, int]] | None = None,
+    recursive: bool = True,
+) -> Iterator[dict[str, Any]]:
+    """Yield all files below a folder, except in folders already seen."""
     root = media_id.rstrip("/")
     pending = [(str(path), root)]
-    seen: set[tuple[int, int]] = set()
+    seen = set() if seen is None else seen
     while pending:
         folder, folder_id = pending.pop()
         try:
@@ -128,7 +132,8 @@ def _walk(path: Path, media_id: str) -> Iterator[dict[str, Any]]:
             seen.add((stat.st_dev, stat.st_ino))
             for item, entry in _scan(folder, folder_id):
                 if item["type"] == "folder":
-                    pending.append((entry.path, item["id"]))
+                    if recursive:
+                        pending.append((entry.path, item["id"]))
                     continue
                 item["folder"] = folder_id[len(root) + 1 :]
                 yield item
@@ -151,24 +156,18 @@ def list_recursive(
     return items[:MAX_RECURSIVE_ITEMS], True
 
 
-def latest_files(
-    folders: Mapping[str, Path], count: int, kind: str, recursive: bool
-) -> list[dict[str, Any]]:
-    """Return the newest files of one type, or "all", in the folders by ID."""
-
-    def _files() -> Iterator[dict[str, Any]]:
-        for media_id, path in folders.items():
-            try:
-                yield from _walk(path, media_id) if recursive else list_folder(
-                    path, media_id
-                )
-            except OSError:  # One of several media folders is not there
-                if len(folders) == 1:
-                    raise
-
-    kinds = MEDIA_TYPES if kind == "all" else (kind,)
-    files = (item for item in _files() if item["type"] in kinds)
-    return heapq.nlargest(count, files, key=lambda item: item["mtime"])
+def walk_folders(
+    folders: Mapping[str, Path], recursive: bool
+) -> Iterator[tuple[Path, dict[str, Any]]]:
+    """Yield the path and data of all files in the folders by ID, each once."""
+    seen: set[tuple[int, int]] = set()  # Media folders can be inside each other
+    for media_id, path in folders.items():
+        try:
+            for item in _walk(path, media_id, seen, recursive):
+                yield path / item["id"][len(media_id) + 1 :], item
+        except OSError:  # One of several media folders is not there
+            if len(folders) == 1:
+                raise
 
 
 def _mount_points() -> list[Path]:

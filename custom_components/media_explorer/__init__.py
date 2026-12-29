@@ -33,6 +33,7 @@ from .api import (
 from .const import (
     DATA_CACHE,
     DATA_DATES,
+    DATA_LATEST,
     DATA_TRASH,
     DATA_USERS,
     DOMAIN,
@@ -40,6 +41,7 @@ from .const import (
     STATIC_URL,
 )
 from .dates import PhotoDates
+from .latest import LatestFiles
 from .thumbnails import ThumbnailCache
 from .trash import Trash
 from .user_data import UserData
@@ -54,6 +56,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await trash.async_load()
     dates = hass.data[DATA_DATES] = PhotoDates(hass)
     await dates.async_load()
+    hass.data[DATA_LATEST] = LatestFiles(hass)
     users = hass.data[DATA_USERS] = UserData(hass)
     await users.async_load()
     hass.http.register_view(ThumbnailView(hass, cache))

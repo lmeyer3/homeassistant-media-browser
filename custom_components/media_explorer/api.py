@@ -16,14 +16,21 @@ from homeassistant.components.media_player import BrowseError, BrowseMedia
 from homeassistant.components.media_source import async_browse_media
 from homeassistant.core import HomeAssistant, callback
 
-from .const import DATA_DATES, DATA_TRASH, DATA_USERS, DOMAIN, LOCAL_PREFIX
+from .const import (
+    DATA_DATES,
+    DATA_LATEST,
+    DATA_TRASH,
+    DATA_USERS,
+    DOMAIN,
+    LOCAL_PREFIX,
+)
 from .dates import PhotoDates
+from .latest import MAX_COUNT, LatestFiles
 from .library import (
     InvalidMediaId,
     ProtectedFolder,
     is_local,
     is_media_file,
-    latest_files,
     list_folder,
     list_recursive,
     media_type,
@@ -197,7 +204,7 @@ async def _async_browse_source(hass: HomeAssistant, media_id: str) -> dict[str, 
         vol.Required("type"): f"{DOMAIN}/latest",
         # Without a folder, the files of all media folders
         vol.Optional("media_id", default=LOCAL_PREFIX): str,
-        vol.Optional("count", default=6): vol.All(int, vol.Range(min=1, max=50)),
+        vol.Optional("count", default=6): vol.All(int, vol.Range(min=1, max=MAX_COUNT)),
         vol.Optional("kind", default="all"): vol.In(("all", "image", "video", "audio")),
         vol.Optional("recursive", default=True): bool,
     }
@@ -222,8 +229,9 @@ async def ws_latest(
         else:
             dir_id, location = parse_id(media_dirs, media_id)
             folders = {media_id: Path(media_dirs[dir_id], location)}
-        items = await hass.async_add_executor_job(
-            latest_files, folders, msg["count"], msg["kind"], msg["recursive"]
+        latest: LatestFiles = hass.data[DATA_LATEST]
+        items = await latest.async_get(
+            folders, msg["count"], msg["kind"], msg["recursive"]
         )
     except InvalidMediaId as err:
         connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
@@ -493,7 +501,7 @@ async def ws_delete(
 ) -> None:
     """Move a local media file, or a folder with its contents, to the trash."""
     trash: Trash = hass.data[DATA_TRASH]
-    await _async_delete(connection, msg, trash.async_delete)
+    await _async_delete(hass, connection, msg, trash.async_delete)
 
 
 @websocket_api.websocket_command(
@@ -511,10 +519,11 @@ async def ws_delete_forever(
     A command of its own, so that ws_delete never does this by itself.
     """
     trash: Trash = hass.data[DATA_TRASH]
-    await _async_delete(connection, msg, trash.async_delete_forever)
+    await _async_delete(hass, connection, msg, trash.async_delete_forever)
 
 
 async def _async_delete(
+    hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
     delete: Callable[[str, bool], Awaitable[str | None]],
@@ -527,7 +536,10 @@ async def _async_delete(
         )
         return
     try:
-        trash_id = await delete(msg["media_id"], msg["folder"])
+        try:
+            trash_id = await delete(msg["media_id"], msg["folder"])
+        finally:  # Deleting a folder may stop halfway
+            hass.data[DATA_LATEST].clear()
     except (InvalidMediaId, NoSpace, ProtectedFolder, OSError) as err:
         _send_delete_error(connection, msg["id"], err)
     else:
@@ -569,6 +581,7 @@ async def ws_trash_restore(
     except (ParentTaken, OSError) as err:
         _send_delete_error(connection, msg["id"], err)
     else:
+        hass.data[DATA_LATEST].clear()
         connection.send_result(msg["id"], {"name": name})
 
 
