@@ -84,6 +84,12 @@ docker run --rm -v "$PWD:/work:ro" -w /work --entrypoint sh \
   -c "pip install -q pytest && python -m pytest -p no:cacheprovider"
 ```
 
+The questions the panel asks before deleting are tested with Node.js 22 or newer:
+
+```sh
+node --test tests/panel.test.mjs
+```
+
 ## License
 
 [MIT](LICENSE)

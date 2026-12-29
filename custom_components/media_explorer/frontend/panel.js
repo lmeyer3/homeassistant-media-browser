@@ -617,6 +617,7 @@ class MediaExplorerPanel extends HTMLElement {
     this.visible = [];
     this.selecting = false;
     this.selected = new Set();
+    this.questions = [];
     this.request = 0;
     this.onPopState = () => {
       if (this.dialog?.open && !history.state?.mediaExplorerItem) this.hideViewer();
@@ -660,6 +661,7 @@ class MediaExplorerPanel extends HTMLElement {
     document.removeEventListener("visibilitychange", this.onVisibility);
     if (this.dialog?.open) this.hideViewer();
     if (this.trashDialog?.open) this.closeTrash();
+    this.dropQuestions();
     this.hideToast();
     this.opening = true;
     this.stopHover();
@@ -922,6 +924,7 @@ class MediaExplorerPanel extends HTMLElement {
   async load(id, quiet = false) {
     const request = ++this.request;
     if (id !== this.currentId) {
+      this.dropQuestions(); // They are about the folder that was left
       this.currentId = id;
       this.filter = this.searchInput.value = "";
       this.dateInput.value = "";
@@ -1424,32 +1427,62 @@ class MediaExplorerPanel extends HTMLElement {
   buildConfirm() {
     this.confirmTitle = el("h2", { id: "confirm-title" });
     this.confirmText = el("p");
-    this.confirmButton = el("button", { type: "button", className: "text-button danger", onclick: () => this.confirmDialog.close("yes") });
+    this.confirmButton = el("button", { type: "button", className: "text-button danger", onclick: (ev) => ev.detail < 2 && this.answer(true) });
     this.confirmDialog = el(
       "dialog",
-      { className: "confirm", "aria-labelledby": "confirm-title" },
+      {
+        className: "confirm",
+        "aria-labelledby": "confirm-title",
+        oncancel: (ev) => {
+          ev.preventDefault();
+          this.answer(false);
+        },
+        // Escape may close it without a cancelable event
+        onclose: () => !this.confirmDialog.open && this.answer(false),
+      },
       this.confirmTitle,
       this.confirmText,
       el(
         "div",
         {},
-        el("button", { type: "button", className: "text-button", onclick: () => this.confirmDialog.close("") }, this.t("cancel")),
+        el("button", { type: "button", className: "text-button", onclick: () => this.answer(false) }, this.t("cancel")),
         this.confirmButton,
       ),
     );
     this.shadowRoot.append(this.confirmDialog);
   }
 
+  /** Asks one question at a time; further ones wait for their turn. */
   confirm(title, text, action, danger = true) {
+    return new Promise((resolve) => {
+      this.questions.push({ title, text, action, danger, resolve });
+      if (this.questions.length === 1) this.ask();
+    });
+  }
+
+  /** Shows the first question that waits. */
+  ask() {
+    const [{ title, text, action, danger }] = this.questions;
     this.confirmButton.classList.toggle("danger", danger);
     this.confirmTitle.textContent = title;
     this.confirmText.textContent = text;
     this.confirmButton.textContent = action;
-    this.confirmDialog.returnValue = "";
     this.confirmDialog.showModal();
-    return new Promise((resolve) => {
-      this.confirmDialog.addEventListener("close", () => resolve(this.confirmDialog.returnValue === "yes"), { once: true });
-    });
+  }
+
+  /** Answers the question on screen, and no other. */
+  answer(yes) {
+    const question = this.questions.shift();
+    this.confirmDialog.close();
+    question?.resolve(yes);
+    if (this.questions.length) this.ask();
+  }
+
+  /** Cancels the question on screen and those that wait. */
+  dropQuestions() {
+    const dropped = this.questions.splice(0);
+    this.confirmDialog?.close();
+    for (const { resolve } of dropped) resolve(false);
   }
 
   /** With forever it asks about items that the trash has no space for. */
@@ -1678,7 +1711,7 @@ class MediaExplorerPanel extends HTMLElement {
   }
 
   closeTrash() {
-    if (this.confirmDialog.open) this.confirmDialog.close("");
+    this.dropQuestions();
     this.trashDialog.close();
   }
 
@@ -1921,7 +1954,7 @@ class MediaExplorerPanel extends HTMLElement {
   hideViewer() {
     this.showing = undefined;
     this.stopSlideshow();
-    if (this.confirmDialog.open) this.confirmDialog.close("");
+    this.dropQuestions();
     this.stopMedia();
     this.media.replaceChildren();
     this.dialog.close();
