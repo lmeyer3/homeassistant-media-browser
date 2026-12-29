@@ -14,6 +14,7 @@ A media browser for your Home Assistant sidebar with the things the built-in one
 - **Filters** by name and by images, videos or audio
 - **New** files since your last visit have a badge and their own filter
 - **Include subfolders** to see everything below a folder at once, for example all camera snapshots by date
+- **Dashboard card** with the latest files of a folder
 - **Direct links** to a file or folder, for example from a notification
 - **Favourites**: pin folders to the top level and star files, with a filter for starred files
 - **Continues where you left off**: the last folder opens again, and each folder keeps its sorting, filters, view and thumbnail size
@@ -43,6 +44,29 @@ homeassistant:
     local: /media
     snapshots: /config/snapshots
 ```
+
+## Dashboard card
+
+Add the card **Media Explorer** to a dashboard to see the latest files of a folder; tapping one opens it in the viewer. If the card is not offered after installing or updating, reload the page. Everything can be set in the card's editor, or in YAML:
+
+```yaml
+type: custom:media-explorer-card
+title: Driveway
+folder: media-source://media_source/local/driveway
+count: 6
+file_type: video
+subfolders: true
+```
+
+| Option | Meaning | Default |
+| --- | --- | --- |
+| `title` | Heading of the card | none |
+| `folder` | Folder in your media folders | all media folders |
+| `count` | Number of files, from 1 to 50 | `6` |
+| `file_type` | `all`, `image`, `video` or `audio` | `all` |
+| `subfolders` | Also show files further down | `true` |
+
+The latest files are those with the latest modification date. The card looks for new ones every minute while it is on screen, and less often if the folder takes long to read. Looking at a dashboard does not count as a visit, so files stay marked as new in the panel.
 
 ## Links to a file or folder
 

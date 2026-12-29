@@ -23,6 +23,7 @@ from .library import (
     ProtectedFolder,
     is_local,
     is_media_file,
+    latest_files,
     list_folder,
     list_recursive,
     media_type,
@@ -56,6 +57,8 @@ def _sign(hass: HomeAssistant, url: str) -> str:
         vol.Optional("taken", default=False): bool,
         # A file that a link points to, to list it in any case
         vol.Optional("file"): str,
+        # Choosing a folder for a dashboard is no visit
+        vol.Optional("visit", default=True): bool,
     }
 )
 @websocket_api.async_response
@@ -68,7 +71,7 @@ async def ws_browse(
     media_id: str = msg["media_id"]
     users: UserData = hass.data[DATA_USERS]
     # Before listing, so that nothing added meanwhile is missed next time
-    new_since = users.visit(connection.user.id)
+    new_since = users.visit(connection.user.id) if msg["visit"] else None
     stars = users.stars(connection.user.id)
     keep = stars | {msg["file"]} if "file" in msg else stars
     try:
@@ -184,6 +187,51 @@ async def _async_browse_source(hass: HomeAssistant, media_id: str) -> dict[str, 
             if child.media_content_id not in HIDDEN_SOURCES
         ],
     }
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/latest",
+        # Without a folder, the files of all media folders
+        vol.Optional("media_id", default=LOCAL_PREFIX): str,
+        vol.Optional("count", default=6): vol.All(int, vol.Range(min=1, max=50)),
+        vol.Optional("kind", default="all"): vol.In(("all", "image", "video", "audio")),
+        vol.Optional("recursive", default=True): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_latest(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return the newest local files, for the dashboard card.
+
+    This is no visit, as dashboards can stay open all day.
+    """
+    media_dirs = hass.config.media_dirs
+    media_id = msg["media_id"].rstrip("/")
+    try:
+        if media_id == LOCAL_PREFIX:
+            folders = {
+                f"{LOCAL_PREFIX}/{name}": Path(path) for name, path in media_dirs.items()
+            }
+        else:
+            dir_id, location = parse_id(media_dirs, media_id)
+            folders = {media_id: Path(media_dirs[dir_id], location)}
+        items = await hass.async_add_executor_job(
+            latest_files, folders, msg["count"], msg["kind"], msg["recursive"]
+        )
+    except InvalidMediaId as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+    except (FileNotFoundError, NotADirectoryError):
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "Folder does not exist"
+        )
+    except OSError as err:
+        connection.send_error(msg["id"], "browse_failed", str(err))
+    else:
+        connection.send_result(msg["id"], {"items": items})
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/user_data"})

@@ -18,6 +18,7 @@ from .api import (
     ws_delete,
     ws_delete_forever,
     ws_folder_info,
+    ws_latest,
     ws_pin,
     ws_resolve,
     ws_set_folder,
@@ -60,6 +61,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     websocket_api.async_register_command(hass, ws_delete)
     websocket_api.async_register_command(hass, ws_delete_forever)
     websocket_api.async_register_command(hass, ws_folder_info)
+    websocket_api.async_register_command(hass, ws_latest)
     websocket_api.async_register_command(hass, ws_pin)
     websocket_api.async_register_command(hass, ws_resolve)
     websocket_api.async_register_command(hass, ws_set_folder)
@@ -86,7 +88,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Add the sidebar panel."""
+    """Add the sidebar panel and the dashboard card."""
     integration = await async_get_integration(hass, DOMAIN)
     await panel_custom.async_register_panel(
         hass,
@@ -96,6 +98,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         sidebar_icon="mdi:image-multiple",
         module_url=f"{STATIC_URL}/panel.js?v={integration.version}",
     )
+    # Loads the card on every page, so nobody has to add it as a resource
+    card_url = f"{STATIC_URL}/card.js?v={integration.version}"
+    frontend.add_extra_js_url(hass, card_url)
+    entry.async_on_unload(lambda: frontend.remove_extra_js_url(hass, card_url))
     return True
 
 
