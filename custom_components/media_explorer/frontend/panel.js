@@ -3,7 +3,10 @@
 const PANEL_PATH = "/media-explorer";
 const ID_PREFIX = "media-source://";
 const LOCAL_PREFIX = "media-source://media_source";
+// Written by versions that had one setting for all folders; still the default
 const PREFS_KEY = "media-explorer-prefs";
+const DEFAULTS = { sort: "mtime", descending: true, view: "grid", tile: 200 };
+const FILTERS = { kind: "all", only_new: false, recursive: false };
 const CRUMBS_KEY = "media-explorer-titles";
 const PAGE_SIZE = 150;
 const PARALLEL_THUMBNAILS = 6;
@@ -62,6 +65,7 @@ const STRINGS = {
     list: "List",
     tile: "Thumbnail size",
     recursive: "Include subfolders",
+    folderGone: "“{0}” is no longer there.",
     jump: "Jump to date",
     noFilesOn: "No files on {0}. Showing the next day that has some.",
     new: "New",
@@ -140,6 +144,7 @@ const STRINGS = {
     list: "Liste",
     tile: "Größe der Vorschaubilder",
     recursive: "Unterordner einbeziehen",
+    folderGone: "„{0}“ ist nicht mehr vorhanden.",
     jump: "Zu Datum springen",
     noFilesOn: "Keine Dateien am {0}. Angezeigt wird der nächste Tag mit Dateien.",
     new: "Neu",
@@ -487,19 +492,12 @@ class MediaExplorerPanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this.prefs = {
-      sort: "mtime",
-      descending: true,
-      view: "grid",
-      tile: 200,
-      ...readJson(localStorage, PREFS_KEY),
-    };
+    this.user = { last: [], folders: {} };
+    this.prefs = { ...DEFAULTS, ...FILTERS };
+    this.opening = true;
     // Folders of other sources have opaque IDs, so remember how we got there
     this.crumbs = readJson(sessionStorage, CRUMBS_KEY);
     this.filter = "";
-    this.kind = "all";
-    this.onlyNew = false;
-    this.recursive = false;
     this.items = [];
     this.visible = [];
     this.selecting = false;
@@ -535,6 +533,8 @@ class MediaExplorerPanel extends HTMLElement {
     window.addEventListener("popstate", this.onPopState);
     // Home Assistant keeps panels around: rebuild what disconnecting released
     if (this.content && this.loaded) this.render();
+    // It was only out of sight for a while, not opened anew
+    if (this.loaded && this._route && pathToId(this._route.path) === this.currentId) this.opening = false;
   }
 
   disconnectedCallback() {
@@ -542,6 +542,7 @@ class MediaExplorerPanel extends HTMLElement {
     if (this.dialog?.open) this.hideViewer();
     if (this.trashDialog?.open) this.closeTrash();
     this.hideToast();
+    this.opening = true;
     this.stopHover();
     this.loader?.clear();
     this.more?.disconnect();
@@ -557,9 +558,28 @@ class MediaExplorerPanel extends HTMLElement {
     return this._hass.locale?.language || "en";
   }
 
-  start() {
-    if (!this._hass || !this._route) return;
+  async start() {
+    if (!this._hass || !this._route || this.starting) return;
     if (!this.content) this.build();
+    if (this.opening) {
+      this.opening = false;
+      this.starting = true;
+      this.showMessage(this.t("loading"));
+      try {
+        this.user = await this._hass.callWS({ type: "media_explorer/user_data" });
+      } catch {
+        // The panel works without, it just does not remember
+      }
+      this.starting = false;
+      const { last } = this.user;
+      if (!pathToId(this._route.path) && last.length) {
+        last.forEach(({ id, title }, index) => (this.crumbs[id] = { title, parent: last[index - 1]?.id || "" }));
+        this.reopening = true;
+        this.navigate(last[last.length - 1].id, true);
+        return;
+      }
+      this.currentId = undefined;
+    }
     const id = pathToId(this._route.path);
     if (id !== this.currentId) this.load(id);
   }
@@ -590,8 +610,7 @@ class MediaExplorerPanel extends HTMLElement {
           type: "button",
           value: kind,
           onclick: () => {
-            this.kind = kind;
-            this.render();
+            this.savePrefs({ kind });
           },
         },
         this.t(kind),
@@ -605,8 +624,7 @@ class MediaExplorerPanel extends HTMLElement {
         className: "text-button filter",
         title: this.t("onlyNew"),
         onclick: () => {
-          this.onlyNew = !this.onlyNew;
-          this.render();
+          this.savePrefs({ only_new: !this.prefs.only_new });
         },
       },
       this.t("new"),
@@ -643,15 +661,14 @@ class MediaExplorerPanel extends HTMLElement {
       oninput: () => {
         this.prefs.tile = Number(this.tileInput.value);
         this.style.setProperty("--tile", `${this.prefs.tile}px`);
-        writeJson(localStorage, PREFS_KEY, this.prefs);
       },
+      onchange: () => this.saveView({ tile: this.prefs.tile }),
     });
-    this.tileInput.value = this.prefs.tile;
-    this.style.setProperty("--tile", `${this.prefs.tile}px`);
     this.recursiveInput = el("input", {
       type: "checkbox",
       onchange: () => {
-        this.recursive = this.recursiveInput.checked;
+        this.prefs.recursive = this.recursiveInput.checked;
+        this.saveView({ recursive: this.prefs.recursive });
         this.load(this.currentId);
       },
     });
@@ -712,15 +729,55 @@ class MediaExplorerPanel extends HTMLElement {
 
   savePrefs(change) {
     Object.assign(this.prefs, change);
-    writeJson(localStorage, PREFS_KEY, this.prefs);
+    this.saveView(change);
     this.render();
+  }
+
+  /** The ID to remember a folder by: a single media folder has two. */
+  settingsId(id) {
+    return id === LOCAL_PREFIX ? this.user.local_root || id : id;
+  }
+
+  /** Remembers changed settings for this folder and this user. */
+  saveView(settings) {
+    const id = this.settingsId(this.currentId);
+    this.user.folders[id] = { ...this.user.folders[id], ...settings };
+    this.remember({ type: "media_explorer/set_folder", media_id: id, settings });
+  }
+
+  /** Not worth an error message: it then lasts until the panel is reopened. */
+  remember(message) {
+    this._hass.callWS(message).catch(() => {});
+  }
+
+  /** Folders without own settings look like the folder above, but show everything. */
+  loadView(id) {
+    const { folders } = this.user;
+    this.prefs = { ...DEFAULTS, ...readJson(localStorage, PREFS_KEY), ...FILTERS };
+    for (const { id: above } of this.trail(id)) {
+      const saved = folders[this.settingsId(above)] || {};
+      for (const key of Object.keys(DEFAULTS)) this.prefs[key] = saved[key] ?? this.prefs[key];
+    }
+    Object.assign(this.prefs, folders[this.settingsId(id)]);
+    this.tileInput.value = this.prefs.tile;
+    this.style.setProperty("--tile", `${this.prefs.tile}px`);
+    this.recursiveInput.checked = this.prefs.recursive;
   }
 
   // ------------------------------------------------------------------ Data
 
-  navigate(id) {
-    history.pushState(null, "", idToPath(id));
-    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  navigate(id, replace = false) {
+    this.opening = false;
+    history[replace ? "replaceState" : "pushState"](null, "", idToPath(id));
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace } }));
+  }
+
+  /** Opens the folder above one that is gone, until there is one. */
+  leaveMissing(id) {
+    const above = this.trail(id).slice(0, -1).pop()?.id || "";
+    this.missing ??= this.trail(id).pop().title;
+    const topmost = id.startsWith(`${LOCAL_PREFIX}/`) && !above;
+    this.navigate(topmost ? LOCAL_PREFIX : above, true);
   }
 
   /** With quiet the shown items stay until the new ones are there. */
@@ -730,9 +787,7 @@ class MediaExplorerPanel extends HTMLElement {
       this.currentId = id;
       this.filter = this.searchInput.value = "";
       this.dateInput.value = "";
-      this.kind = "all";
-      this.onlyNew = false;
-      this.recursive = this.recursiveInput.checked = false;
+      this.loadView(id);
       this.folder = undefined;
       this.renderCrumbs();
     }
@@ -745,9 +800,15 @@ class MediaExplorerPanel extends HTMLElement {
     }
     let folder;
     try {
-      folder = await this._hass.callWS({ type: "media_explorer/browse", media_id: id, recursive: this.recursive });
+      folder = await this._hass.callWS({ type: "media_explorer/browse", media_id: id, recursive: this.prefs.recursive });
     } catch (err) {
       if (request !== this.request) return;
+      const isLocal = id === LOCAL_PREFIX || id.startsWith(`${LOCAL_PREFIX}/`);
+      // Other sources do not tell if the folder is gone or just does not answer
+      if (id && (isLocal ? ["not_found", "invalid_format"].includes(err.code) : this.reopening)) {
+        this.leaveMissing(id);
+        return;
+      }
       this.loaded = false;
       this.showMessage(this.t("error", err.message || err.code || err));
       return;
@@ -760,6 +821,14 @@ class MediaExplorerPanel extends HTMLElement {
       this.crumbs[id] = { parent: "", ...this.crumbs[id], title: folder.title || this.crumbs[id]?.title };
     }
     if (this.isConnected) this.render(quiet);
+    if (this.missing) this.showToast(this.t("folderGone", this.missing));
+    this.missing = undefined;
+    this.reopening = false;
+    const [, ...trail] = this.trail(id);
+    if (trail[trail.length - 1]?.id !== this.user.last[this.user.last.length - 1]?.id) {
+      this.user.last = trail;
+      this.remember({ type: "media_explorer/set_last", trail });
+    }
   }
 
   get sortOptions() {
@@ -782,8 +851,8 @@ class MediaExplorerPanel extends HTMLElement {
     const needle = this.filter.trim().toLocaleLowerCase();
     const items = this.items.filter(
       (item) =>
-        (this.kind === "all" || item.type === this.kind || item.type === "folder") &&
-        (!this.onlyNew || this.isNew(item)) &&
+        (this.prefs.kind === "all" || item.type === this.prefs.kind || item.type === "folder") &&
+        (!this.prefs.only_new || this.isNew(item)) &&
         (!needle || item.title.toLocaleLowerCase().includes(needle)),
     );
     const { sort, descending } = this.sorting;
@@ -810,9 +879,9 @@ class MediaExplorerPanel extends HTMLElement {
     this.content.replaceChildren(el("p", { className: "message" }, text));
   }
 
-  renderCrumbs() {
+  /** The way to a folder from the top level. */
+  trail(id) {
     const trail = [];
-    const id = this.currentId;
     if (id === LOCAL_PREFIX || id.startsWith(`${LOCAL_PREFIX}/`)) {
       const parts = id.slice(LOCAL_PREFIX.length + 1).split("/").filter(Boolean);
       parts.forEach((title, index) => trail.push({ title, id: [LOCAL_PREFIX, ...parts.slice(0, index + 1)].join("/") }));
@@ -825,6 +894,11 @@ class MediaExplorerPanel extends HTMLElement {
       }
     }
     trail.unshift({ title: this.t("title"), id: "" });
+    return trail;
+  }
+
+  renderCrumbs() {
+    const trail = this.trail(this.currentId);
     this.nav.replaceChildren(
       ...trail.flatMap((crumb, index) => {
         const last = index === trail.length - 1;
@@ -845,10 +919,10 @@ class MediaExplorerPanel extends HTMLElement {
     this.orderButton.title = order;
     this.orderButton.setAttribute("aria-label", order);
     this.orderButton.hidden = sort === "source";
-    for (const button of this.kindButtons) button.setAttribute("aria-pressed", button.value === this.kind);
+    for (const button of this.kindButtons) button.setAttribute("aria-pressed", button.value === this.prefs.kind);
     this.kindGroup.hidden = !this.items.some((item) => ["image", "video", "audio"].includes(item.type));
-    this.newButton.setAttribute("aria-pressed", this.onlyNew);
-    this.newButton.hidden = !this.onlyNew && !this.items.some((item) => item.type !== "folder" && item.mtime !== undefined);
+    this.newButton.setAttribute("aria-pressed", this.prefs.only_new);
+    this.newButton.hidden = !this.prefs.only_new && !this.items.some((item) => item.type !== "folder" && item.mtime !== undefined);
     this.gridButton.setAttribute("aria-pressed", this.prefs.view === "grid");
     this.listButton.setAttribute("aria-pressed", this.prefs.view === "list");
     this.tileInput.hidden = this.prefs.view !== "grid";
@@ -872,7 +946,7 @@ class MediaExplorerPanel extends HTMLElement {
     const total = this.visible.length;
     this.count.textContent = total === 1 ? this.t("item") : this.t("items", total.toLocaleString(this.locale));
     if (!total) {
-      this.showMessage(this.t(this.onlyNew && !this.items.some((item) => this.isNew(item)) ? "noNew" : this.items.length ? "noMatch" : "empty"));
+      this.showMessage(this.t(this.prefs.only_new && !this.items.some((item) => this.isNew(item)) ? "noNew" : this.items.length ? "noMatch" : "empty"));
       return;
     }
     this.stopHover();

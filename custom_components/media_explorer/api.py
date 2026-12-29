@@ -33,6 +33,7 @@ URL_EXPIRY = timedelta(hours=24)
 CLASS_TO_TYPE = {"image": "image", "video": "video", "movie": "video", "music": "audio"}
 # Only offers a text prompt in core's browser; there is nothing to browse
 HIDDEN_SOURCES = ("media-source://tts",)
+MEDIA_ID = vol.All(str, vol.Length(max=4096))
 
 
 def _sign(hass: HomeAssistant, url: str) -> str:
@@ -124,6 +125,77 @@ async def _async_browse_source(hass: HomeAssistant, media_id: str) -> dict[str, 
             if child.media_content_id not in HIDDEN_SOURCES
         ],
     }
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/user_data"})
+@callback
+def ws_user_data(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return what is remembered for the user."""
+    users: UserData = hass.data[DATA_USERS]
+    media_dirs = hass.config.media_dirs
+    connection.send_result(
+        msg["id"],
+        {
+            **users.get(connection.user.id),
+            # A single media folder can be opened with two IDs
+            "local_root": f"{LOCAL_PREFIX}/{next(iter(media_dirs))}"
+            if len(media_dirs) == 1
+            else LOCAL_PREFIX,
+        },
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_last",
+        # From the top level down, as other sources have opaque IDs
+        vol.Required("trail"): vol.All(
+            [{vol.Required("id"): MEDIA_ID, vol.Required("title"): MEDIA_ID}],
+            vol.Length(max=100),
+        ),
+    }
+)
+@callback
+def ws_set_last(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Remember the folder the user is in."""
+    users: UserData = hass.data[DATA_USERS]
+    users.set_last(connection.user.id, msg["trail"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_folder",
+        vol.Required("media_id"): MEDIA_ID,
+        vol.Required("settings"): {
+            vol.Optional("sort"): vol.In(("mtime", "name", "size", "type", "source")),
+            vol.Optional("descending"): bool,
+            vol.Optional("view"): vol.In(("grid", "list")),
+            vol.Optional("tile"): vol.All(int, vol.Range(min=120, max=400)),
+            vol.Optional("kind"): vol.In(("all", "image", "video", "audio")),
+            vol.Optional("only_new"): bool,
+            vol.Optional("recursive"): bool,
+        },
+    }
+)
+@callback
+def ws_set_folder(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Remember how the user views a folder."""
+    users: UserData = hass.data[DATA_USERS]
+    users.set_folder(connection.user.id, msg["media_id"], msg["settings"])
+    connection.send_result(msg["id"])
 
 
 def _convert(hass: HomeAssistant, child: BrowseMedia) -> dict[str, Any]:

@@ -18,9 +18,12 @@ from .api import (
     ws_delete,
     ws_folder_info,
     ws_resolve,
+    ws_set_folder,
+    ws_set_last,
     ws_trash_delete,
     ws_trash_list,
     ws_trash_restore,
+    ws_user_data,
 )
 from .const import DATA_CACHE, DATA_TRASH, DATA_USERS, DOMAIN, PANEL_URL, STATIC_URL
 from .thumbnails import ThumbnailCache
@@ -42,9 +45,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     websocket_api.async_register_command(hass, ws_delete)
     websocket_api.async_register_command(hass, ws_folder_info)
     websocket_api.async_register_command(hass, ws_resolve)
+    websocket_api.async_register_command(hass, ws_set_folder)
+    websocket_api.async_register_command(hass, ws_set_last)
     websocket_api.async_register_command(hass, ws_trash_delete)
     websocket_api.async_register_command(hass, ws_trash_list)
     websocket_api.async_register_command(hass, ws_trash_restore)
+    websocket_api.async_register_command(hass, ws_user_data)
     await hass.http.async_register_static_paths(
         [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), False)]
     )

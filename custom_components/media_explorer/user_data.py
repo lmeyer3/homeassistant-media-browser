@@ -12,6 +12,8 @@ from .const import DOMAIN
 SAVE_DELAY = 30  # Spares the SD card; Home Assistant also saves when it stops
 # Looking again after a shorter break continues the same visit
 VISIT_BREAK = 30 * 60
+# Those changed longest ago are forgotten first
+MAX_FOLDERS = 500
 
 
 class UserData:
@@ -41,6 +43,27 @@ class UserData:
         user["seen"] = now
         self._save()
         return user["new_since"]
+
+    @callback
+    def get(self, user_id: str) -> dict[str, Any]:
+        """Return the last folder and the settings of each folder."""
+        user = self._users.get(user_id, {})
+        return {"last": user.get("last", []), "folders": user.get("folders", {})}
+
+    @callback
+    def set_last(self, user_id: str, trail: list[dict[str, str]]) -> None:
+        """Remember the folder the user is in, with the way to it."""
+        self._users.setdefault(user_id, {})["last"] = trail
+        self._save()
+
+    @callback
+    def set_folder(self, user_id: str, media_id: str, settings: dict[str, Any]) -> None:
+        """Remember changed view settings of a folder."""
+        folders = self._users.setdefault(user_id, {}).setdefault("folders", {})
+        folders[media_id] = {**folders.pop(media_id, {}), **settings}
+        while len(folders) > MAX_FOLDERS:
+            del folders[next(iter(folders))]
+        self._save()
 
     @callback
     def _save(self) -> None:

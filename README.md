@@ -11,6 +11,7 @@ A media browser for your Home Assistant sidebar with the things the built-in one
 - **Filters** by name and by images, videos or audio
 - **New** files since your last visit have a badge and their own filter
 - **Include subfolders** to see everything below a folder at once, for example all camera snapshots by date
+- **Continues where you left off**: the last folder opens again, and each folder keeps its sorting, filters, view and thumbnail size
 - Grid with adjustable thumbnail size, or a list
 - English and German, light and dark themes, phones
 
@@ -49,6 +50,7 @@ homeassistant:
 - Deleting moves files and folders to a trash, from which administrators can restore them. After 30 days they are deleted for good; this is checked when Home Assistant starts and once a day. A folder goes with everything in it, including files Media Explorer does not show; the confirmation says how many. Restoring never overwrites: if the name is taken by now, the item stays in the trash.
 - The trash is a hidden folder named `.media_explorer_trash` in the media folder, or in the topmost folder of a drive mounted below it, so files never move between drives. Deleted files keep using disk space until they leave the trash.
 - Media folders themselves, mounted drives and network shares cannot be deleted. Home Assistant needs write access to the media folder.
+- The last folder and the settings of each folder are remembered for your user, on all your devices. The text in "Filter by name" is not. A folder you have not changed yet looks like the one above it. If a folder is gone, the nearest one above it opens.
 - Like the built-in media browser, every logged-in user can see all media.
 
 ## Tests

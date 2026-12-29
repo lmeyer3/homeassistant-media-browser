@@ -1,9 +1,15 @@
 """Tests for what is remembered for each user."""
 
 import pytest
+import voluptuous as vol
 
 from custom_components.media_explorer import user_data
-from custom_components.media_explorer.api import ws_browse
+from custom_components.media_explorer.api import (
+    ws_browse,
+    ws_set_folder,
+    ws_set_last,
+    ws_user_data,
+)
 from custom_components.media_explorer.const import DATA_USERS
 from custom_components.media_explorer.user_data import VISIT_BREAK, UserData
 from homeassistant.auth import EVENT_USER_REMOVED
@@ -75,5 +81,75 @@ def test_forgets_removed_users(run, clock) -> None:
         client.hass.bus.async_fire(EVENT_USER_REMOVED, {"user_id": "anna"})
         await client.hass.async_block_till_done()
         assert set(users._users) == {"ben"}
+
+    run(test)
+
+
+def test_remembers_last_folder(run, root) -> None:
+    """The way to the folder survives a restart, for this user only."""
+
+    async def test(client):
+        assert (await client.call(ws_user_data))["last"] == []
+        trail = [{"id": root, "title": "local"}, {"id": f"{root}/sub", "title": "sub"}]
+        await client.call(ws_set_last, trail=trail)
+        await _restart(client)
+        result = await client.call(ws_user_data)
+        assert result == {"last": trail, "folders": {}, "local_root": root}
+        client.user.id = "ben"
+        assert (await client.call(ws_user_data))["last"] == []
+
+    run(test)
+
+
+def test_remembers_settings_of_each_folder(run, root) -> None:
+    """Changes add up, and other folders keep theirs."""
+
+    async def test(client):
+        sub = f"{root}/sub"
+        for media_id, settings in (
+            (root, {"sort": "name", "descending": False}),
+            (sub, {"view": "list", "tile": 300}),
+            (sub, {"kind": "video", "only_new": True, "recursive": True}),
+            (sub, {"tile": 120}),
+        ):
+            await client.call(ws_set_folder, media_id=media_id, settings=settings)
+        await _restart(client)
+        assert (await client.call(ws_user_data))["folders"] == {
+            root: {"sort": "name", "descending": False},
+            sub: {
+                "view": "list",
+                "tile": 120,
+                "kind": "video",
+                "only_new": True,
+                "recursive": True,
+            },
+        }
+
+    run(test)
+
+
+def test_limits_remembered_folders(run, monkeypatch) -> None:
+    """The storage does not grow forever."""
+    monkeypatch.setattr(user_data, "MAX_FOLDERS", 2)
+
+    async def test(client):
+        users = client.hass.data[DATA_USERS]
+        for media_id in ("a", "b", "a", "c"):
+            users.set_folder("anna", media_id, {"tile": 200})
+        assert list(users.get("anna")["folders"]) == ["a", "c"]
+
+    run(test)
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [{"sort": "evil"}, {"tile": 10**9}, {"kind": 1}, {"other": 1}, {"view": None}],
+)
+def test_rejects_unknown_settings(run, root, settings) -> None:
+    """Only settings the panel knows are stored."""
+
+    async def test(client):
+        with pytest.raises(vol.Invalid):
+            await client.call(ws_set_folder, media_id=root, settings=settings)
 
     run(test)
