@@ -102,6 +102,11 @@ def list_folder(path: Path, media_id: str) -> list[dict[str, Any]]:
     return [item for item, _ in _scan(str(path), media_id.rstrip("/"))]
 
 
+def is_media_file(path: Path) -> bool:
+    """Return if this is an existing file that would be listed."""
+    return media_type(path.name) is not None and path.is_file()
+
+
 def missing_folders(folders: Mapping[str, Path]) -> set[str]:
     """Return the IDs of the folders that do not exist."""
     return {media_id for media_id, path in folders.items() if not path.is_dir()}

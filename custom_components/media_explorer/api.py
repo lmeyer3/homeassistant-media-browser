@@ -22,6 +22,7 @@ from .library import (
     InvalidMediaId,
     ProtectedFolder,
     is_local,
+    is_media_file,
     list_folder,
     list_recursive,
     media_type,
@@ -53,6 +54,8 @@ def _sign(hass: HomeAssistant, url: str) -> str:
         vol.Optional("recursive", default=False): bool,
         # Add when photos were taken, which has to be read from each new file
         vol.Optional("taken", default=False): bool,
+        # A file that a link points to, to list it in any case
+        vol.Optional("file"): str,
     }
 )
 @websocket_api.async_response
@@ -67,10 +70,11 @@ async def ws_browse(
     # Before listing, so that nothing added meanwhile is missed next time
     new_since = users.visit(connection.user.id)
     stars = users.stars(connection.user.id)
+    keep = stars | {msg["file"]} if "file" in msg else stars
     try:
         if is_local(media_id):
             result = await _async_browse_local(
-                hass, media_id, msg["recursive"], msg["taken"], stars
+                hass, media_id, msg["recursive"], msg["taken"], keep
             )
         else:
             result = await _async_browse_source(hass, media_id)
@@ -80,6 +84,10 @@ async def ws_browse(
     except InvalidMediaId as err:
         connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
     except (FileNotFoundError, NotADirectoryError):
+        # The panel opens links to files and folders alike
+        if await _async_is_media_file(hass, media_id):
+            connection.send_error(msg["id"], "is_file", "This is a file")
+            return
         connection.send_error(
             msg["id"], websocket_api.ERR_NOT_FOUND, "Folder does not exist"
         )
@@ -97,6 +105,13 @@ async def ws_browse(
                 item["progress"] = progress
         result["pinned"] = any(pin["id"] == result["id"] for pin in pins)
         connection.send_result(msg["id"], {**result, "new_since": new_since})
+
+
+async def _async_is_media_file(hass: HomeAssistant, media_id: str) -> bool:
+    media_dirs = hass.config.media_dirs
+    dir_id, location = parse_id(media_dirs, media_id)
+    path = Path(media_dirs[dir_id], location)
+    return await hass.async_add_executor_job(is_media_file, path)
 
 
 async def _async_check_pins(
@@ -120,7 +135,7 @@ async def _async_check_pins(
 
 
 async def _async_browse_local(
-    hass: HomeAssistant, media_id: str, recursive: bool, taken: bool, stars: set[str]
+    hass: HomeAssistant, media_id: str, recursive: bool, taken: bool, keep: set[str]
 ) -> dict[str, Any]:
     media_dirs = hass.config.media_dirs
     media_id = media_id.rstrip("/")
@@ -141,7 +156,7 @@ async def _async_browse_local(
     truncated = False
     if recursive:
         items, truncated = await hass.async_add_executor_job(
-            list_recursive, path, media_id, stars
+            list_recursive, path, media_id, keep
         )
     else:
         items = await hass.async_add_executor_job(list_folder, path, media_id)

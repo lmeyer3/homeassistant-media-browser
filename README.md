@@ -14,6 +14,7 @@ A media browser for your Home Assistant sidebar with the things the built-in one
 - **Filters** by name and by images, videos or audio
 - **New** files since your last visit have a badge and their own filter
 - **Include subfolders** to see everything below a folder at once, for example all camera snapshots by date
+- **Direct links** to a file or folder, for example from a notification
 - **Favourites**: pin folders to the top level and star files, with a filter for starred files
 - **Continues where you left off**: the last folder opens again, and each folder keeps its sorting, filters, view and thumbnail size
 - Grid with adjustable thumbnail size, or a list
@@ -42,6 +43,45 @@ homeassistant:
     local: /media
     snapshots: /config/snapshots
 ```
+
+## Links to a file or folder
+
+A link such as `/media-explorer/media_source/local/cam/clip.mp4` opens the panel with that file in the viewer, and a link to a folder opens the folder. `local` is the name of the media folder in `media_dirs`, and the rest is the path inside it. You can also open a folder and copy its address from the browser. Characters such as spaces, `#`, `?` and `%` have to be encoded, which `urlencode` does in templates.
+
+This automation takes a picture on motion and opens it when you tap the notification:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.driveway_motion
+    to: "on"
+actions:
+  - variables:
+      file: "driveway/{{ now().strftime('%Y-%m-%d %H-%M-%S') }}.jpg"
+  - action: camera.snapshot
+    target:
+      entity_id: camera.driveway
+    data:
+      filename: "/media/{{ file }}"
+  - action: notify.mobile_app_my_phone
+    data:
+      message: Motion in the driveway
+      data:
+        # Android
+        clickAction: "/media-explorer/media_source/local/{{ file | urlencode }}"
+        # iPhone and iPad
+        url: "/media-explorer/media_source/local/{{ file | urlencode }}"
+```
+
+For a notification inside Home Assistant, put the link in the message:
+
+```yaml
+  - action: persistent_notification.create
+    data:
+      message: "[Show the picture](/media-explorer/media_source/local/{{ file | urlencode }})"
+```
+
+If the file is gone, the nearest folder above it opens with a message. Links only work for logged-in users and never lead outside the media folders, to hidden files or into the trash.
 
 ## Good to know
 

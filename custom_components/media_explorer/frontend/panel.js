@@ -90,7 +90,8 @@ const STRINGS = {
     startOver: "Start over",
     noStarred: "There are no starred files here.",
     notSaved: "Could not save this: {0}",
-    folderGone: "“{0}” is no longer there.",
+    notFound: "“{0}” was not found. It may have been deleted, moved or renamed.",
+    refused: "“{0}” is not in your media folders.",
     jump: "Jump to date",
     noFilesOn: "No files on {0}. Showing the next day that has some.",
     new: "New",
@@ -205,7 +206,8 @@ const STRINGS = {
     startOver: "Von vorn beginnen",
     noStarred: "Hier gibt es keine Dateien mit Stern.",
     notSaved: "Das konnte nicht gespeichert werden: {0}",
-    folderGone: "„{0}“ ist nicht mehr vorhanden.",
+    notFound: "„{0}“ wurde nicht gefunden. Vielleicht wurde es gelöscht, verschoben oder umbenannt.",
+    refused: "„{0}“ liegt nicht in deinen Medienordnern.",
     jump: "Zu Datum springen",
     noFilesOn: "Keine Dateien am {0}. Angezeigt wird der nächste Tag mit Dateien.",
     new: "Neu",
@@ -918,17 +920,20 @@ class MediaExplorerPanel extends HTMLElement {
   }
 
   /** Opens the folder above one that is gone, until there is one. */
-  leaveMissing(id) {
+  leaveMissing(id, refused) {
     const above = this.trail(id).slice(0, -1).pop()?.id || "";
-    this.missing ??= this.trail(id).pop().title;
+    this.missing ??= this.t(refused ? "refused" : "notFound", this.trail(id).pop().title);
     const topmost = id.startsWith(`${LOCAL_PREFIX}/`) && !above;
-    this.navigate(topmost ? LOCAL_PREFIX : above, true);
+    this.navigate(topmost || refused ? LOCAL_PREFIX : above, true);
   }
 
   /** With quiet the shown items stay until the new ones are there. */
   async load(id, quiet = false) {
     const request = ++this.request;
+    const { linked } = this;
+    this.linked = undefined;
     if (id !== this.currentId) {
+      if (this.dialog.open) this.hideViewer(); // Opened from a notification, for example
       this.dropQuestions(); // They are about the folder that was left
       this.currentId = id;
       this.filter = this.searchInput.value = "";
@@ -948,14 +953,21 @@ class MediaExplorerPanel extends HTMLElement {
     }
     let folder;
     try {
-      folder = await this._hass.callWS({ type: "media_explorer/browse", media_id: id, recursive: this.prefs.recursive, taken });
+      folder = await this._hass.callWS({ type: "media_explorer/browse", media_id: id, recursive: this.prefs.recursive, taken, file: linked });
       folder.taken = taken;
     } catch (err) {
       if (request !== this.request) return;
+      if (err.code === "is_file") {
+        // A link to a file: open its folder, and then the file in the viewer
+        const [above, file] = this.trail(id).slice(-2);
+        this.linked = file.id;
+        this.navigate(above.id, true);
+        return;
+      }
       const isLocal = id === LOCAL_PREFIX || id.startsWith(`${LOCAL_PREFIX}/`);
       // Other sources do not tell if the folder is gone or just does not answer
       if (id && (isLocal ? ["not_found", "invalid_format"].includes(err.code) : this.reopening)) {
-        this.leaveMissing(id);
+        this.leaveMissing(id, err.code === "invalid_format");
         return;
       }
       this.loaded = false;
@@ -970,7 +982,9 @@ class MediaExplorerPanel extends HTMLElement {
       this.crumbs[id] = { parent: "", ...this.crumbs[id], title: folder.title || this.crumbs[id]?.title };
     }
     if (this.isConnected) this.render(quiet);
-    if (this.missing) this.showToast(this.t("folderGone", this.missing));
+    const file = linked && this.items.find((item) => item.id === linked);
+    if (file && this.isConnected) this.open(file);
+    if (this.missing) this.showToast(this.missing);
     this.missing = undefined;
     this.reopening = false;
     const [, ...trail] = this.trail(id);
@@ -1854,6 +1868,7 @@ class MediaExplorerPanel extends HTMLElement {
       return;
     }
     this.playlist = this.visible.filter((other) => other.type !== "folder");
+    if (!this.playlist.includes(item)) this.playlist = [item]; // From a link, but filtered out
     // An own history entry lets the phone's back button close the viewer
     history.pushState({ mediaExplorerItem: true }, "");
     this.deleteButton.hidden = !this.canDelete;
