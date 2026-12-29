@@ -2,7 +2,7 @@
 
 A media browser for your Home Assistant sidebar with the things the built-in one lacks:
 
-- **Sorting** by date, name, size or type, in either direction
+- **Sorting** by date, date taken, name, size or type, in either direction
 - **Days**: sorted by date, files appear under headings such as Today and Yesterday, and you can jump to a date
 - **Thumbnails** for images and videos, created on demand and cached
 - **Video previews**: hover over a video to play it muted in place
@@ -46,9 +46,9 @@ homeassistant:
 ## Good to know
 
 - Generated thumbnails, video previews, dates, sizes, downloads and "Include subfolders" need local media folders. Other sources, such as cameras or Radio Browser, provide no dates or sizes. They can be sorted by name and show the thumbnails they supply.
-- "Date" is the file's modification date, not the date a photo was taken. Days follow the time zone set in your Home Assistant user profile.
+- "Date" is the file's modification date. "Date taken" is read from the photo itself (EXIF data in JPEG, TIFF, PNG and WebP files). Files without it, including videos and HEIC photos, are sorted by their modification date instead. If the camera did not store its time zone, the one of Home Assistant is assumed. The first time, a folder with many photos takes a while to open like this; after that the dates of up to 100,000 photos are remembered, and only new or changed ones are read. Days follow the time zone set in your Home Assistant user profile.
 - A file is new if its date is later than the end of your last visit, for each user separately. A visit ends when you open no folder for 30 minutes; until then the badges stay. Files copied with an older date, and files of sources without dates, are never marked as new. On your very first visit nothing is new.
-- "Include subfolders" shows at most the 5,000 newest files; starred ones are always among them.
+- "Include subfolders" shows at most the 5,000 newest files by modification date; starred ones are always among them.
 - Whether a video plays depends on your browser. H.265 recordings, for example, often do not, but still get a thumbnail.
 - Thumbnails are stored in `config/.cache/media_explorer`, up to about 500 MB. The limit is applied when Home Assistant starts. You can delete the folder at any time.
 - Deleting moves files and folders to a trash, from which administrators can restore them. After 30 days they are deleted for good; this is checked when Home Assistant starts and once a day. A folder goes with everything in it, including files Media Explorer does not show; the confirmation says how many. Restoring never overwrites or merges: if the name is taken by now, you can restore under a new name, such as “photo (2).jpg”, or leave the item in the trash.

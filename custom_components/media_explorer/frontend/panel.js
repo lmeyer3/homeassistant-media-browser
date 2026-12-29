@@ -65,6 +65,8 @@ const STRINGS = {
     audio: "Audio",
     sort: "Sort by",
     mtime: "Date",
+    taken: "Date taken",
+    loadingTaken: "Reading when the photos were taken…",
     name: "Name",
     size: "Size",
     type: "Type",
@@ -178,6 +180,8 @@ const STRINGS = {
     audio: "Audio",
     sort: "Sortieren nach",
     mtime: "Datum",
+    taken: "Aufnahmedatum",
+    loadingTaken: "Die Aufnahmedaten der Fotos werden gelesen…",
     name: "Name",
     size: "Größe",
     type: "Typ",
@@ -770,7 +774,7 @@ class MediaExplorerPanel extends HTMLElement {
       onchange: () => {
         const sort = this.sortSelect.value;
         // Newest and largest first, but names from A to Z
-        this.savePrefs({ sort, descending: sort === "mtime" || sort === "size" });
+        this.savePrefs({ sort, descending: ["mtime", "taken", "size"].includes(sort) });
       },
     });
     this.orderButton = el("button", {
@@ -870,7 +874,8 @@ class MediaExplorerPanel extends HTMLElement {
   savePrefs(change) {
     Object.assign(this.prefs, change);
     this.saveView(change);
-    this.render();
+    if (this.prefs.sort === "taken" && this.folder?.local && !this.folder.taken) this.load(this.currentId);
+    else this.render();
   }
 
   /** The ID to remember a folder by: a single media folder has two. */
@@ -933,16 +938,18 @@ class MediaExplorerPanel extends HTMLElement {
       this.pinButton.hidden = true;
       this.renderCrumbs();
     }
+    const taken = this.prefs.sort === "taken";
     if (!quiet) {
       if (this.trashDialog.open) this.closeTrash(); // The browser's back button
       this.loaded = false;
       this.setSelecting(false);
       this.count.textContent = "";
-      this.showMessage(this.t("loading"));
+      this.showMessage(this.t(taken ? "loadingTaken" : "loading"));
     }
     let folder;
     try {
-      folder = await this._hass.callWS({ type: "media_explorer/browse", media_id: id, recursive: this.prefs.recursive });
+      folder = await this._hass.callWS({ type: "media_explorer/browse", media_id: id, recursive: this.prefs.recursive, taken });
+      folder.taken = taken;
     } catch (err) {
       if (request !== this.request) return;
       const isLocal = id === LOCAL_PREFIX || id.startsWith(`${LOCAL_PREFIX}/`);
@@ -974,7 +981,9 @@ class MediaExplorerPanel extends HTMLElement {
   }
 
   get sortOptions() {
-    return this.items.some((item) => item.mtime !== undefined) ? ["mtime", "name", "size", "type"] : ["source", "name"];
+    if (this.items.every((item) => item.mtime === undefined)) return ["source", "name"];
+    const photos = this.folder.taken || this.items.some((item) => item.type === "image");
+    return ["mtime", ...(photos ? ["taken"] : []), "name", "size", "type"];
   }
 
   /** The chosen sorting, or the source's own order where there are no dates. */
@@ -982,6 +991,11 @@ class MediaExplorerPanel extends HTMLElement {
     const { sort, descending } = this.prefs;
     if (this.sortOptions.includes(sort)) return { sort, descending };
     return this.sortOptions[0] === "source" ? { sort: "source", descending: false } : { sort: "mtime", descending: true };
+  }
+
+  /** The date that files are sorted by and show: photos may know when they were taken. */
+  dateOf(item) {
+    return (this.sorting.sort === "taken" ? item.taken : undefined) ?? item.mtime;
   }
 
   /** Files without a date are never new, and folders only change. */
@@ -1002,9 +1016,11 @@ class MediaExplorerPanel extends HTMLElement {
     if (sort === "source") return descending ? items.reverse() : items;
     const collator = new Intl.Collator(this.locale, { numeric: true, sensitivity: "base" });
     const byName = (a, b) => collator.compare(a.title, b.title);
+    const byDate = (a, b) => (this.dateOf(a) ?? 0) - (this.dateOf(b) ?? 0);
     const compare = {
       name: byName,
-      mtime: (a, b) => (a.mtime ?? 0) - (b.mtime ?? 0),
+      mtime: byDate,
+      taken: byDate,
       size: (a, b) => (a.size ?? 0) - (b.size ?? 0),
       type: (a, b) => collator.compare(a.mime || "", b.mime || ""),
     }[sort];
@@ -1258,7 +1274,7 @@ class MediaExplorerPanel extends HTMLElement {
         "div",
         { className: "text" },
         el("div", { className: "name" }, item.title),
-        el("div", { className: "meta date" }, this.formatDate(item.mtime)),
+        el("div", { className: "meta date" }, this.formatDate(this.dateOf(item))),
         el("div", { className: "meta bytes" }, this.formatSize(item.size)),
       ),
     );
@@ -1300,22 +1316,26 @@ class MediaExplorerPanel extends HTMLElement {
   }
 
   get grouped() {
-    return this.sorting.sort === "mtime";
+    return ["mtime", "taken"].includes(this.sorting.sort);
   }
 
   /** The day as in 2026-12-31, or an empty text without a date. */
-  dayOf({ mtime }) {
-    if (mtime === undefined) return "";
+  dayOf(item) {
+    return this.dayAt(this.dateOf(item));
+  }
+
+  dayAt(seconds) {
+    if (seconds === undefined) return "";
     const options = { timeZone: this.timeZone, year: "numeric", month: "2-digit", day: "2-digit" };
     const parts = {};
-    for (const { type, value } of this.dateFormat("key", "en-u-ca-gregory-nu-latn", options).formatToParts(mtime * 1000)) parts[type] = value;
+    for (const { type, value } of this.dateFormat("key", "en-u-ca-gregory-nu-latn", options).formatToParts(seconds * 1000)) parts[type] = value;
     return `${parts.year.padStart(4, "0")}-${parts.month}-${parts.day}`;
   }
 
   formatDay(day) {
     if (!day) return this.t("noDate");
     const date = Date.parse(day);
-    const today = Date.parse(this.dayOf({ mtime: Date.now() / 1000 }));
+    const today = Date.parse(this.dayAt(Date.now() / 1000));
     const ago = Math.round((date - today) / 86400000);
     if (ago === 0 || ago === -1) {
       const text = new Intl.RelativeTimeFormat(this.locale, { numeric: "auto" }).format(ago, "day");
@@ -2044,7 +2064,7 @@ class MediaExplorerPanel extends HTMLElement {
     const showing = (this.showing = {});
     this.stopMedia();
     this.viewerName.textContent = item.title;
-    this.viewerMeta.textContent = [`${index + 1} / ${this.playlist.length}`, this.formatDate(item.mtime), this.formatSize(item.size)]
+    this.viewerMeta.textContent = [`${index + 1} / ${this.playlist.length}`, this.formatDate(this.dateOf(item)), this.formatSize(item.size)]
       .filter(Boolean)
       .join(" · ");
     this.status.textContent = "";

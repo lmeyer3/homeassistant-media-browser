@@ -16,7 +16,8 @@ from homeassistant.components.media_player import BrowseError, BrowseMedia
 from homeassistant.components.media_source import async_browse_media
 from homeassistant.core import HomeAssistant, callback
 
-from .const import DATA_TRASH, DATA_USERS, DOMAIN, LOCAL_PREFIX
+from .const import DATA_DATES, DATA_TRASH, DATA_USERS, DOMAIN, LOCAL_PREFIX
+from .dates import PhotoDates
 from .library import (
     InvalidMediaId,
     ProtectedFolder,
@@ -50,6 +51,8 @@ def _sign(hass: HomeAssistant, url: str) -> str:
         vol.Required("type"): f"{DOMAIN}/browse",
         vol.Optional("media_id", default=""): str,
         vol.Optional("recursive", default=False): bool,
+        # Add when photos were taken, which has to be read from each new file
+        vol.Optional("taken", default=False): bool,
     }
 )
 @websocket_api.async_response
@@ -66,7 +69,9 @@ async def ws_browse(
     stars = users.stars(connection.user.id)
     try:
         if is_local(media_id):
-            result = await _async_browse_local(hass, media_id, msg["recursive"], stars)
+            result = await _async_browse_local(
+                hass, media_id, msg["recursive"], msg["taken"], stars
+            )
         else:
             result = await _async_browse_source(hass, media_id)
         pins = users.pins(connection.user.id)
@@ -115,7 +120,7 @@ async def _async_check_pins(
 
 
 async def _async_browse_local(
-    hass: HomeAssistant, media_id: str, recursive: bool, stars: set[str]
+    hass: HomeAssistant, media_id: str, recursive: bool, taken: bool, stars: set[str]
 ) -> dict[str, Any]:
     media_dirs = hass.config.media_dirs
     media_id = media_id.rstrip("/")
@@ -140,6 +145,9 @@ async def _async_browse_local(
         )
     else:
         items = await hass.async_add_executor_job(list_folder, path, media_id)
+    if taken:
+        dates: PhotoDates = hass.data[DATA_DATES]
+        await dates.async_add(items, path, media_id)
     return {
         "id": media_id,
         "title": path.name if location else dir_id,
@@ -212,7 +220,9 @@ def ws_set_last(
         vol.Required("type"): f"{DOMAIN}/set_folder",
         vol.Required("media_id"): MEDIA_ID,
         vol.Required("settings"): {
-            vol.Optional("sort"): vol.In(("mtime", "name", "size", "type", "source")),
+            vol.Optional("sort"): vol.In(
+                ("mtime", "taken", "name", "size", "type", "source")
+            ),
             vol.Optional("descending"): bool,
             vol.Optional("view"): vol.In(("grid", "list")),
             vol.Optional("interval"): vol.All(int, vol.In((3, 5, 10, 30, 60))),

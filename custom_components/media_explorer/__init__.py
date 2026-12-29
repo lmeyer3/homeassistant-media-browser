@@ -29,7 +29,16 @@ from .api import (
     ws_trash_restore,
     ws_user_data,
 )
-from .const import DATA_CACHE, DATA_TRASH, DATA_USERS, DOMAIN, PANEL_URL, STATIC_URL
+from .const import (
+    DATA_CACHE,
+    DATA_DATES,
+    DATA_TRASH,
+    DATA_USERS,
+    DOMAIN,
+    PANEL_URL,
+    STATIC_URL,
+)
+from .dates import PhotoDates
 from .thumbnails import ThumbnailCache
 from .trash import Trash
 from .user_data import UserData
@@ -42,6 +51,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     cache = hass.data[DATA_CACHE] = ThumbnailCache(hass)
     trash = hass.data[DATA_TRASH] = Trash(hass, cache)
     await trash.async_load()
+    dates = hass.data[DATA_DATES] = PhotoDates(hass)
+    await dates.async_load()
     users = hass.data[DATA_USERS] = UserData(hass)
     await users.async_load()
     hass.http.register_view(ThumbnailView(hass, cache))
