@@ -3,6 +3,7 @@
 A media browser for your Home Assistant sidebar with the things the built-in one lacks:
 
 - **Sorting** by date, name, size or type, in either direction
+- **Days**: sorted by date, files appear under headings such as Today and Yesterday, and you can jump to a date
 - **Thumbnails** for images and videos, created on demand and cached
 - **Video previews**: hover over a video to play it muted in place
 - **Full-screen viewer** with arrow keys and swiping, download, and "Play on…" for your media players
@@ -40,7 +41,7 @@ homeassistant:
 ## Good to know
 
 - Generated thumbnails, video previews, dates, sizes, downloads and "Include subfolders" need local media folders. Other sources, such as cameras or Radio Browser, provide no dates or sizes. They can be sorted by name and show the thumbnails they supply.
-- "Date" is the file's modification date, not the date a photo was taken.
+- "Date" is the file's modification date, not the date a photo was taken. Days follow the time zone set in your Home Assistant user profile.
 - A file is new if its date is later than the end of your last visit, for each user separately. A visit ends when you open no folder for 30 minutes; until then the badges stay. Files copied with an older date, and files of sources without dates, are never marked as new. On your very first visit nothing is new.
 - "Include subfolders" shows at most the 5,000 newest files.
 - Whether a video plays depends on your browser. H.265 recordings, for example, often do not, but still get a thumbnail.

@@ -30,6 +30,7 @@ const ICONS = {
   video: "M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z",
   music: "M21,3V15.5A3.5,3.5 0 0,1 17.5,19A3.5,3.5 0 0,1 14,15.5A3.5,3.5 0 0,1 17.5,12C18.04,12 18.55,12.12 19,12.34V6.47L9,8.6V17.5A3.5,3.5 0 0,1 5.5,21A3.5,3.5 0 0,1 2,17.5A3.5,3.5 0 0,1 5.5,14C6.04,14 6.55,14.12 7,14.34V6L21,3Z",
   file: "M13,9V3.5L18.5,9M6,2C4.89,2 4,2.89 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2H6Z",
+  calendar: "M19,19H5V8H19M16,1V3H8V1H6V3H5C3.89,3 3,3.89 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5C21,3.89 20.1,3 19,3H18V1M17,12H12V17H17V12Z",
   close: "M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z",
   chevronLeft: "M15.41,16.58L10.83,12L15.41,7.41L14,6L8,12L14,18L15.41,16.58Z",
   chevronRight: "M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z",
@@ -61,8 +62,11 @@ const STRINGS = {
     list: "List",
     tile: "Thumbnail size",
     recursive: "Include subfolders",
+    jump: "Jump to date",
+    noFilesOn: "No files on {0}. Showing the next day that has some.",
     new: "New",
     onlyNew: "Only files added since your last visit",
+    noDate: "No date",
     noNew: "No files were added since your last visit.",
     refresh: "Refresh",
     empty: "This folder has no media.",
@@ -136,8 +140,11 @@ const STRINGS = {
     list: "Liste",
     tile: "Größe der Vorschaubilder",
     recursive: "Unterordner einbeziehen",
+    jump: "Zu Datum springen",
+    noFilesOn: "Keine Dateien am {0}. Angezeigt wird der nächste Tag mit Dateien.",
     new: "Neu",
     onlyNew: "Nur Dateien, die seit deinem letzten Besuch dazugekommen sind",
+    noDate: "Ohne Datum",
     noNew: "Seit deinem letzten Besuch sind keine Dateien dazugekommen.",
     refresh: "Aktualisieren",
     empty: "Dieser Ordner enthält keine Medien.",
@@ -232,6 +239,12 @@ nav svg { width: 18px; flex: none; opacity: .6; }
 .group svg { width: 20px; height: 20px; }
 select { background-color: var(--card-background-color); }
 select option { background: var(--card-background-color); color: var(--primary-text-color); }
+.jump { position: relative; align-items: center; }
+.group.jump svg { width: 20px; padding: 0; margin-left: 10px; color: var(--secondary-text-color); }
+/* The browser's own calendar button, invisibly over the icon */
+.jump-input::-webkit-calendar-picker-indicator { position: absolute; left: 0; top: 0; width: 38px; height: 100%; margin: 0; padding: 0;
+  opacity: 0; cursor: pointer; }
+.group .jump-input { border: 0; padding: 0 10px 0 8px; height: 100%; min-width: 120px; }
 label.check { display: flex; align-items: center; gap: 6px; cursor: pointer; min-height: 38px; }
 input[type=checkbox], input[type=range] { accent-color: var(--primary-color); }
 input[type=range] { width: 100px; }
@@ -253,6 +266,10 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; overscroll-behav
 .badge svg { width: 18px; height: 18px; }
 .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .meta { color: var(--secondary-text-color); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.day { margin: 0; padding: 12px 0 0; font-size: 15px; font-weight: 500; }
+.grid .day { grid-column: 1 / -1; }
+.list .day { padding: 20px 8px 8px; }
+.day:first-child { padding-top: 0; }
 .grid .item { display: flex; flex-direction: column; background: var(--card-background-color); overflow: hidden;
   border: 1px solid var(--divider-color); border-radius: var(--ha-card-border-radius, 12px); }
 .grid .item:hover { border-color: var(--primary-color); }
@@ -607,6 +624,13 @@ class MediaExplorerPanel extends HTMLElement {
       type: "button",
       onclick: () => this.savePrefs({ descending: !this.prefs.descending }),
     });
+    this.dateInput = el("input", {
+      type: "date",
+      className: "jump-input",
+      "aria-label": this.t("jump"),
+      onchange: () => this.jumpTo(this.dateInput.value),
+    });
+    this.dateLabel = el("label", { className: "group jump", title: this.t("jump"), hidden: true }, icon("calendar"), this.dateInput);
     this.gridButton = pressable("viewGrid", this.t("grid"), () => this.savePrefs({ view: "grid" }));
     this.listButton = pressable("viewList", this.t("list"), () => this.savePrefs({ view: "list" }));
     this.tileInput = el("input", {
@@ -661,6 +685,7 @@ class MediaExplorerPanel extends HTMLElement {
         this.kindGroup,
         this.newButton,
         el("div", { className: "group" }, this.sortSelect, this.orderButton),
+        this.dateLabel,
         el("div", { className: "group" }, this.gridButton, this.listButton),
         this.tileInput,
         this.recursiveLabel,
@@ -704,6 +729,7 @@ class MediaExplorerPanel extends HTMLElement {
     if (id !== this.currentId) {
       this.currentId = id;
       this.filter = this.searchInput.value = "";
+      this.dateInput.value = "";
       this.kind = "all";
       this.onlyNew = false;
       this.recursive = this.recursiveInput.checked = false;
@@ -842,6 +868,7 @@ class MediaExplorerPanel extends HTMLElement {
     const visibleIds = new Set(this.visible.map((item) => item.id));
     for (const id of this.selected) if (!visibleIds.has(id)) this.selected.delete(id);
     this.updateSelection();
+    this.renderDateInput();
     const total = this.visible.length;
     this.count.textContent = total === 1 ? this.t("item") : this.t("items", total.toLocaleString(this.locale));
     if (!total) {
@@ -857,9 +884,18 @@ class MediaExplorerPanel extends HTMLElement {
     this.list = list;
     const end = el("div");
     let shown = 0;
+    let lastDay;
     const append = () => {
-      list.append(...this.visible.slice(shown, shown + PAGE_SIZE).map((item) => this.renderItem(item)));
+      for (const item of this.visible.slice(shown, shown + PAGE_SIZE)) {
+        const day = this.grouped && item.type !== "folder" ? this.dayOf(item) : undefined;
+        if (day !== lastDay) list.append(el("h2", { className: "day", "data-day": day }, this.formatDay(day)));
+        lastDay = day;
+        list.append(this.renderItem(item));
+      }
       shown += PAGE_SIZE;
+    };
+    this.showUntil = (index) => {
+      while (shown <= index && shown < total) append();
     };
     do append();
     while (shown < Math.min(minimum, total));
@@ -919,10 +955,76 @@ class MediaExplorerPanel extends HTMLElement {
     return button;
   }
 
+  // ----------------------------------------------------------------- Days
+
+  /** Users can choose the server's time zone instead of their device's. */
+  get timeZone() {
+    return this._hass.locale?.time_zone === "server" ? this._hass.config.time_zone : undefined;
+  }
+
+  /** Creating formats is slow, so keep them while language and time zone stay. */
+  dateFormat(name, locale, options) {
+    const key = `${locale} ${options.timeZone}`;
+    this.formats ??= {};
+    if (this.formats[name]?.key !== key) this.formats[name] = { key, format: new Intl.DateTimeFormat(locale, options) };
+    return this.formats[name].format;
+  }
+
+  get grouped() {
+    return this.sorting.sort === "mtime";
+  }
+
+  /** The day as in 2026-12-31, or an empty text without a date. */
+  dayOf({ mtime }) {
+    if (mtime === undefined) return "";
+    const options = { timeZone: this.timeZone, year: "numeric", month: "2-digit", day: "2-digit" };
+    const parts = {};
+    for (const { type, value } of this.dateFormat("key", "en-u-ca-gregory-nu-latn", options).formatToParts(mtime * 1000)) parts[type] = value;
+    return `${parts.year.padStart(4, "0")}-${parts.month}-${parts.day}`;
+  }
+
+  formatDay(day) {
+    if (!day) return this.t("noDate");
+    const date = Date.parse(day);
+    const today = Date.parse(this.dayOf({ mtime: Date.now() / 1000 }));
+    const ago = Math.round((date - today) / 86400000);
+    if (ago === 0 || ago === -1) {
+      const text = new Intl.RelativeTimeFormat(this.locale, { numeric: "auto" }).format(ago, "day");
+      return text.charAt(0).toLocaleUpperCase(this.locale) + text.slice(1);
+    }
+    return this.dateFormat("day", this.locale, { timeZone: "UTC", weekday: "long", year: "numeric", month: "long", day: "numeric" }).format(date);
+  }
+
+  renderDateInput() {
+    const days = this.grouped ? this.visible.filter((item) => item.type !== "folder" && item.mtime !== undefined) : [];
+    this.dateLabel.hidden = !days.length;
+    if (!days.length) return;
+    const ends = [this.dayOf(days[0]), this.dayOf(days[days.length - 1])].sort();
+    [this.dateInput.min, this.dateInput.max] = ends;
+    this.dateInput.style.colorScheme = this._hass.themes?.darkMode ? "dark" : "light";
+  }
+
+  /** Scrolls to a day, or to the next one with files. */
+  jumpTo(day) {
+    // While typing a year, the browser reports years such as 0002
+    if (!day || !this.dateInput.validity.valid) return;
+    const { descending } = this.sorting;
+    const index = this.visible.findIndex((item) => {
+      if (item.type === "folder" || item.mtime === undefined) return false;
+      return descending ? this.dayOf(item) <= day : this.dayOf(item) >= day;
+    });
+    if (index < 0) return;
+    this.showUntil(index);
+    const found = this.dayOf(this.visible[index]);
+    const heading = this.list.querySelector(`[data-day="${found}"]`);
+    this.content.scrollTop += heading.getBoundingClientRect().top - this.content.getBoundingClientRect().top - 8;
+    if (found !== day) this.showToast(this.t("noFilesOn", this.formatDay(day)));
+  }
+
   formatDate(seconds) {
     if (seconds === undefined) return "";
-    this.dateFormat ??= new Intl.DateTimeFormat(this.locale, { dateStyle: "medium", timeStyle: "short" });
-    return this.dateFormat.format(seconds * 1000);
+    const options = { timeZone: this.timeZone, dateStyle: "medium", timeStyle: "short" };
+    return this.dateFormat("time", this.locale, options).format(seconds * 1000);
   }
 
   formatSize(bytes) {
@@ -983,7 +1085,7 @@ class MediaExplorerPanel extends HTMLElement {
     this.selectionBar.hidden = !this.selecting;
     this.selectionLabel.textContent = this.t("selected", this.selected.size.toLocaleString(this.locale));
     this.deleteSelectedButton.disabled = !this.selected.size || Boolean(this.deleting);
-    for (const button of this.list?.children || []) this.markSelected(button);
+    for (const button of this.list?.querySelectorAll(".item") || []) this.markSelected(button);
   }
 
   buildConfirm() {
