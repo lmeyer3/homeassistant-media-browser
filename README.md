@@ -7,6 +7,8 @@ A media browser for your Home Assistant sidebar with the things the built-in one
 - **Thumbnails** for images and videos, created on demand and cached
 - **Video previews**: hover over a video to play it muted in place
 - **Full-screen viewer** with arrow keys and swiping, download, and "Play on…" for your media players
+- **Slideshow** of a folder in full screen, with an adjustable interval
+- **Play all** videos and music of a folder on a media player that supports queues
 - **Resume** videos where you stopped, and see which ones you have watched
 - **Delete** single files from the viewer, or select many files and folders at once, with undo and a trash (administrators only)
 - **Filters** by name and by images, videos or audio
@@ -54,6 +56,8 @@ homeassistant:
 - Media folders themselves, mounted drives and network shares cannot be deleted. Home Assistant needs write access to the media folder.
 - The last folder and the settings of each folder are remembered for your user, on all your devices. The text in "Filter by name" is not. A folder you have not changed yet looks like the one above it. If a folder is gone, the nearest one above it opens.
 - Favourites are stored for your user, on all your devices. Pin a folder with the pin at the top right while it is open, and star a file in the viewer. The filter shows the starred files of the open folder; turn on "Include subfolders" to find those further down. If a pinned folder or starred file is moved or renamed, it has to be marked again.
+- The slideshow and "Play all on…" take the files in the order and with the filters you see; turn on "Include subfolders" to add those further down. The slideshow starts with the first file, or in the viewer with the open one. Videos and music play to their end, and it starts again after the last file. Space pauses it, Escape stops it. The interval is remembered like the other settings of a folder. iPhones show it without hiding the browser's own bars.
+- "Play all on…" shows media players that support queues, if the folder has videos or music. It replaces what is in the queue, with at most 200 files; pictures are left out.
 - Videos opened in the viewer continue where you stopped, for your user on all devices; "Start over" goes back to the beginning. A bar shows how far you got, and a check mark that you have seen the end (the last 5 %). The first 3 seconds, hover previews and playing on a media player do not count. This is remembered for the 5,000 videos you watched last, and forgotten when a file is changed, moved or renamed.
 - Like the built-in media browser, every logged-in user can see all media.
 

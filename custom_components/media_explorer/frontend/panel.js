@@ -5,13 +5,17 @@ const ID_PREFIX = "media-source://";
 const LOCAL_PREFIX = "media-source://media_source";
 // Written by versions that had one setting for all folders; still the default
 const PREFS_KEY = "media-explorer-prefs";
-const DEFAULTS = { sort: "mtime", descending: true, view: "grid", tile: 200 };
+const DEFAULTS = { sort: "mtime", descending: true, view: "grid", tile: 200, interval: 5 };
 const FILTERS = { kind: "all", only_new: false, only_starred: false, recursive: false };
 const CRUMBS_KEY = "media-explorer-titles";
 const PAGE_SIZE = 150;
 const PARALLEL_THUMBNAILS = 6;
 const HOVER_DELAY = 350;
 const FEATURE_PLAY_MEDIA = 512;
+const FEATURE_ENQUEUE = 2097152;
+const QUEUE_LIMIT = 200;
+const INTERVALS = [3, 5, 10, 30, 60]; // Seconds, also in api.py
+const IDLE_TIME = 3000;
 const TOAST_TIME = 10000;
 const PROGRESS_STEP = 10; // Seconds of video between saving the position
 
@@ -43,6 +47,8 @@ const ICONS = {
   chevronRight: "M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z",
   download: "M5,20H19V18H5M19,9H15V3H9V9H5L12,16L19,9Z",
   cast: "M1,10V12A9,9 0 0,1 10,21H12C12,14.92 7.07,10 1,10M1,14V16A5,5 0 0,1 6,21H8A7,7 0 0,0 1,14M1,18V21H4A3,3 0 0,0 1,18M21,3H3C1.89,3 1,3.89 1,5V8H3V5H21V19H14V21H21A2,2 0 0,0 23,19V5C23,3.89 22.1,3 21,3Z",
+  pause: "M14,19H18V5H14M6,19H10V5H6V19Z",
+  slideshow: "M4 6H2V20C2 21.1 2.9 22 4 22H18V20H4V6M20 4V16H8V4H20M20 2H8C6.9 2 6 2.9 6 4V16C6 17.1 6.9 18 8 18H20C21.1 18 22 17.1 22 16V4C22 2.9 21.1 2 20 2M12 14.5V5.5L18 10L12 14.5Z",
   play: "M8,5.14V19.14L19,12.14L8,5.14Z",
   fileTree: "M3,3H9V7H3V3M15,10H21V14H15V10M15,17H21V21H15V17M13,13H7V18H13V20H7L5,20V9H7V11H13V13Z",
   imageMultiple: "M22,16V4A2,2 0 0,0 20,2H8A2,2 0 0,0 6,4V16A2,2 0 0,0 8,18H20A2,2 0 0,0 22,16M11,12L13.03,14.71L16,11L20,16H8M2,6V20A2,2 0 0,0 4,22H18V20H4V6",
@@ -104,6 +110,18 @@ const STRINGS = {
     playOn: "Play on…",
     playing: "Sent to {0}",
     playFailed: "Could not play: {0}",
+    slideshow: "Slideshow",
+    stopSlideshow: "Stop slideshow",
+    pause: "Pause",
+    continue: "Continue",
+    interval: "Time per picture",
+    seconds: "{0} s",
+    queueOn: "Play all on…",
+    queueing: "Sending {0} files to {1}…",
+    queued: "{0} files are playing on {1}.",
+    queuedOne: "“{0}” is playing on {1}.",
+    queuedPart: "Only {0} of {1} files were sent to {2}.",
+    queueLimit: "At most {0} files can be sent at once.",
     cannotShow: "Your browser cannot display this file.",
     select: "Select",
     selected: "{0} selected",
@@ -196,6 +214,18 @@ const STRINGS = {
     playOn: "Abspielen auf…",
     playing: "An {0} gesendet",
     playFailed: "Wiedergabe fehlgeschlagen: {0}",
+    slideshow: "Diashow",
+    stopSlideshow: "Diashow beenden",
+    pause: "Pause",
+    continue: "Fortsetzen",
+    interval: "Zeit pro Bild",
+    seconds: "{0} s",
+    queueOn: "Alle abspielen auf…",
+    queueing: "{0} Dateien werden an {1} gesendet…",
+    queued: "{0} Dateien werden auf {1} abgespielt.",
+    queuedOne: "„{0}“ wird auf {1} abgespielt.",
+    queuedPart: "Nur {0} von {1} Dateien wurden an {2} gesendet.",
+    queueLimit: "Es können höchstens {0} Dateien auf einmal gesendet werden.",
     cannotShow: "Dein Browser kann diese Datei nicht anzeigen.",
     select: "Auswählen",
     selected: "{0} ausgewählt",
@@ -272,6 +302,7 @@ nav svg { width: 18px; flex: none; opacity: .6; }
 .group [aria-pressed=true] { background: var(--primary-color); color: var(--text-primary-color, #fff); }
 .group :focus-visible { outline-offset: -2px; }
 .group svg { width: 20px; height: 20px; }
+.queue { height: 38px; max-width: 190px; padding: 0 8px; border: 1px solid var(--divider-color); border-radius: 8px; }
 select { background-color: var(--card-background-color); }
 select option { background: var(--card-background-color); color: var(--primary-text-color); }
 .jump { position: relative; align-items: center; }
@@ -403,14 +434,24 @@ dialog::backdrop { background: #000; }
 .bar select { background: #222; border: 1px solid #555; border-radius: 8px; height: 36px; max-width: 160px; padding: 0 8px; }
 .bar select option { background: #222; color: #fff; }
 .stage { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; touch-action: pan-y pinch-zoom; }
-.stage > img, .stage > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.stage > audio { width: min(520px, 90%); }
+.stage:fullscreen { background: #000; }
+.media { position: absolute; inset: 0; display: grid; place-items: center; }
+.media > img, .media > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.media > audio { width: min(520px, 90%); }
 .stage p { padding: 24px; text-align: center; }
 .arrow { position: absolute; z-index: 1; top: calc(50% - 24px); width: 48px; height: 48px; background: rgba(0,0,0,.5); }
 .arrow:hover { background: rgba(80,80,80,.8); }
 .arrow.previous { left: 8px; } .arrow.next { right: 8px; }
 .status { position: absolute; z-index: 1; bottom: 70px; padding: 8px 14px; border-radius: 8px; background: rgba(0,0,0,.8); }
 .status:empty { display: none; }
+.show { position: absolute; z-index: 2; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex;
+  align-items: center; gap: 4px; padding: 4px; border-radius: 24px; background: rgba(0,0,0,.7); }
+.show select { height: 36px; padding: 0 6px; border: 0; border-radius: 8px; background: none; }
+.show select option { background: #222; color: #fff; }
+.sliding .toast.resumed { top: 76px; }
+.show, .arrow { transition: opacity .3s; }
+.idle { cursor: none; }
+.idle .show, .idle .arrow { opacity: 0; pointer-events: none; }
 @media (max-width: 640px) {
   .controls { padding: 8px; gap: 8px; }
   .search { max-width: none; flex-basis: 100%; }
@@ -421,6 +462,7 @@ dialog::backdrop { background: #000; }
   .list .text { display: block; min-width: 0; }
   .list .item .bytes { display: none; }
   .bar select { max-width: 110px; }
+  .bar .slides { display: none; } /* There is one above the folder too */
 }
 `;
 
@@ -744,6 +786,8 @@ class MediaExplorerPanel extends HTMLElement {
       },
     });
     this.recursiveLabel = el("label", { className: "check" }, this.recursiveInput, this.t("recursive"));
+    this.slideshowButton = iconButton("slideshow", this.t("slideshow"), () => this.openSlideshow(), "icon toggle");
+    this.queueSelect = el("select", { className: "queue", title: this.t("queueOn"), "aria-label": this.t("queueOn"), onchange: () => this.queueOn() });
     this.count = el("span", { className: "count", role: "status" });
     this.selectButton = iconButton("checkboxMultipleMarkedOutline", this.t("select"), () => this.setSelecting(!this.selecting), "icon toggle");
     this.trashButton = iconButton("deleteClock", this.t("trash"), () => this.openTrash(), "icon toggle");
@@ -778,6 +822,8 @@ class MediaExplorerPanel extends HTMLElement {
         el("div", { className: "group" }, this.gridButton, this.listButton),
         this.tileInput,
         this.recursiveLabel,
+        this.slideshowButton,
+        this.queueSelect,
         this.selectButton,
         this.trashButton,
         this.count,
@@ -1021,6 +1067,9 @@ class MediaExplorerPanel extends HTMLElement {
     for (const id of this.selected) if (!visibleIds.has(id)) this.selected.delete(id);
     this.updateSelection();
     this.renderDateInput();
+    this.slideshowButton.hidden = this.visible.every((item) => item.type === "folder");
+    this.renderPlayers(this.queueSelect, this.t("queueOn"), FEATURE_PLAY_MEDIA | FEATURE_ENQUEUE);
+    this.queueSelect.hidden ||= !this.playable.length;
     const total = this.visible.length;
     this.count.textContent = total === 1 ? this.t("item") : this.t("items", total.toLocaleString(this.locale));
     if (!total) {
@@ -1473,6 +1522,7 @@ class MediaExplorerPanel extends HTMLElement {
   }
 
   async deleteShown() {
+    this.stopSlideshow();
     const item = this.playlist[this.index];
     const error = await this.deleteItems([item]);
     if (!this.dialog.open) return;
@@ -1704,7 +1754,7 @@ class MediaExplorerPanel extends HTMLElement {
     // An own history entry lets the phone's back button close the viewer
     history.pushState({ mediaExplorerItem: true }, "");
     this.deleteButton.hidden = !this.canDelete;
-    this.renderPlayers();
+    this.renderPlayers(this.playerSelect, this.t("playOn"), FEATURE_PLAY_MEDIA);
     this.dialog.showModal();
     this.show(this.playlist.indexOf(item));
   }
@@ -1726,7 +1776,44 @@ class MediaExplorerPanel extends HTMLElement {
       this.resumedText,
       el("button", { type: "button", onclick: () => this.startOver() }, this.t("startOver")),
     );
-    this.stage = el("div", { className: "stage" });
+    this.pauseButton = iconButton("pause", this.t("pause"), () => this.pauseSlideshow());
+    this.intervalSelect = el(
+      "select",
+      {
+        title: this.t("interval"),
+        "aria-label": this.t("interval"),
+        onchange: () => {
+          this.prefs.interval = Number(this.intervalSelect.value);
+          this.saveView({ interval: this.prefs.interval });
+          this.scheduleSlide();
+        },
+      },
+      ...INTERVALS.map((value) => el("option", { value }, this.t("seconds", value))),
+    );
+    this.slideshowBar = el(
+      "div",
+      { className: "show", role: "group", "aria-label": this.t("slideshow"), hidden: true },
+      this.pauseButton,
+      this.intervalSelect,
+      iconButton("close", this.t("stopSlideshow"), () => this.stopSlideshow()),
+    );
+    this.media = el("div", { className: "media" });
+    this.stage = el(
+      "div",
+      {
+        className: "stage",
+        onpointermove: () => this.wake(),
+        onpointerdown: () => this.wake(),
+        // The browser's own ways to leave full screen, such as Escape
+        onfullscreenchange: () => this.slideshow?.fullscreen && !this.shadowRoot.fullscreenElement && this.stopSlideshow(),
+      },
+      this.media,
+      this.previousButton,
+      this.nextButton,
+      this.slideshowBar,
+      this.resumedBar,
+      this.status,
+    );
     let touch;
     this.stage.addEventListener("touchstart", (ev) => {
       // Players need horizontal drags for seeking, zoomed pages for panning
@@ -1745,14 +1832,17 @@ class MediaExplorerPanel extends HTMLElement {
       {
         oncancel: (ev) => {
           ev.preventDefault();
-          this.closeViewer();
+          if (this.slideshow) this.stopSlideshow();
+          else this.closeViewer();
         },
         // Escape may close it without a cancelable event
         onclose: () => history.state?.mediaExplorerItem && this.closeViewer(),
         onkeydown: (ev) => {
+          this.wake();
           if (ev.target.closest("select, video, audio")) return;
           if (ev.key === "ArrowLeft") this.show(this.index - 1);
           else if (ev.key === "ArrowRight") this.show(this.index + 1);
+          else if (ev.key === " " && this.slideshow && !ev.target.closest("button, a")) this.pauseSlideshow();
           else return;
           ev.preventDefault();
         },
@@ -1763,6 +1853,7 @@ class MediaExplorerPanel extends HTMLElement {
         iconButton("close", this.t("close"), () => this.closeViewer()),
         el("div", { className: "text" }, this.viewerName, this.viewerMeta),
         this.playerSelect,
+        iconButton("slideshow", this.t("slideshow"), () => (this.slideshow ? this.stopSlideshow() : this.startSlideshow()), "icon slides"),
         this.starButton,
         this.downloadLink,
         this.deleteButton,
@@ -1779,9 +1870,10 @@ class MediaExplorerPanel extends HTMLElement {
 
   hideViewer() {
     this.showing = undefined;
+    this.stopSlideshow();
     if (this.confirmDialog.open) this.confirmDialog.close("");
     this.stopMedia();
-    this.stage.replaceChildren();
+    this.media.replaceChildren();
     this.dialog.close();
     // An offered undo stays available
     if (this.toast.parentNode === this.dialog) this.shadowRoot.append(this.toast);
@@ -1877,8 +1969,15 @@ class MediaExplorerPanel extends HTMLElement {
     this.previousButton.hidden = index === 0;
     this.nextButton.hidden = index === this.playlist.length - 1;
     this.downloadLink.hidden = true;
-    const place = (node) => this.stage.replaceChildren(node, this.previousButton, this.nextButton, this.resumedBar, this.status);
-    place(el("p", {}, this.t("loading")));
+    this.loadingSlide = true;
+    clearTimeout(this.slideTimer);
+    const place = (node) => {
+      this.media.replaceChildren(node);
+      this.loadingSlide = false;
+      this.scheduleSlide();
+    };
+    // In a slideshow the last picture stays until the next one is there
+    if (!this.slideshow) this.media.replaceChildren(el("p", {}, this.t("loading")));
 
     let media;
     try {
@@ -1896,28 +1995,147 @@ class MediaExplorerPanel extends HTMLElement {
     const onerror = () => this.showing === showing && place(el("p", {}, this.t("cannotShow")));
     const mime = media.mime_type || "";
     if (mime.startsWith("image/") || mime.startsWith("multipart/")) {
-      place(el("img", { alt: item.title, src: media.url, onerror }));
+      const image = el("img", { alt: item.title, src: media.url, onerror });
+      // Camera streams never finish loading
+      if (this.slideshow && mime.startsWith("image/")) {
+        try {
+          await image.decode();
+        } catch {
+          return; // Reported by onerror
+        }
+        if (this.showing !== showing) return;
+      }
+      place(image);
     } else {
       const tag = mime.startsWith("audio/") ? "audio" : "video";
-      const player = el(tag, { controls: true, autoplay: true, playsInline: true, src: media.url, onerror });
+      const player = el(tag, { controls: true, autoplay: !this.slideshow?.paused, playsInline: true, src: media.url, onerror });
       if (tag === "video") this.watch(item, player);
       place(player);
+      player.addEventListener("ended", () => this.showing === showing && this.scheduleSlide());
+      if (this.slideshow && !this.slideshow.paused) this.playSlide(player);
     }
   }
 
-  renderPlayers() {
+  // ------------------------------------------------------------- Slideshow
+
+  /** Shows all files as they are sorted and filtered now. */
+  openSlideshow() {
+    const first = this.visible.find((item) => item.type !== "folder");
+    if (!first) return;
+    this.open(first);
+    this.startSlideshow();
+  }
+
+  startSlideshow() {
+    const slideshow = (this.slideshow = { paused: false });
+    this.intervalSelect.value = this.prefs.interval;
+    this.stage.classList.add("sliding");
+    this.slideshowBar.hidden = false;
+    this.renderPause();
+    this.pauseButton.focus();
+    // Phones without full screen for pages show it in the viewer
+    this.stage.requestFullscreen?.().then(
+      () => {
+        slideshow.fullscreen = true;
+        if (this.slideshow !== slideshow) this.leaveFullscreen();
+      },
+      () => {},
+    );
+    // Only available with HTTPS
+    navigator.wakeLock?.request("screen").then(
+      (lock) => {
+        slideshow.lock = lock;
+        if (this.slideshow !== slideshow) lock.release();
+      },
+      () => {},
+    );
+    const player = this.media.querySelector("video, audio");
+    if (player && !player.ended) this.playSlide(player);
+    this.scheduleSlide();
+  }
+
+  stopSlideshow() {
+    const { slideshow } = this;
+    if (!slideshow) return;
+    this.slideshow = undefined;
+    clearTimeout(this.slideTimer);
+    clearTimeout(this.idleTimer);
+    this.stage.classList.remove("sliding", "idle");
+    this.slideshowBar.hidden = true;
+    slideshow.lock?.release();
+    this.leaveFullscreen();
+  }
+
+  leaveFullscreen() {
+    if (this.shadowRoot.fullscreenElement === this.stage) document.exitFullscreen().catch(() => {});
+  }
+
+  pauseSlideshow() {
+    const { slideshow } = this;
+    slideshow.paused = !slideshow.paused;
+    const player = this.media.querySelector("video, audio");
+    if (slideshow.paused) player?.pause();
+    else if (player && !player.ended) this.playSlide(player);
+    this.renderPause();
+    this.scheduleSlide();
+  }
+
+  renderPause() {
+    const { paused } = this.slideshow;
+    const label = this.t(paused ? "continue" : "pause");
+    this.pauseButton.replaceChildren(icon(paused ? "play" : "pause"));
+    this.pauseButton.title = label;
+    this.pauseButton.setAttribute("aria-label", label);
+    this.wake();
+  }
+
+  /** Browsers may refuse to play sound without a click for each video. */
+  playSlide(player) {
+    player.play().catch((err) => {
+      if (err.name !== "NotAllowedError") return;
+      player.muted = true;
+      player.play().catch(() => {});
+    });
+  }
+
+  /** Moves on after the interval, or once a video or song is over. */
+  scheduleSlide() {
+    clearTimeout(this.slideTimer);
+    // While a file is loading, this is called again once it is there
+    if (!this.slideshow || this.slideshow.paused || this.loadingSlide) return;
+    const player = this.media.querySelector("video, audio");
+    if (player && !player.ended) return;
+    this.slideTimer = setTimeout(() => this.nextSlide(), player ? 0 : this.prefs.interval * 1000);
+  }
+
+  /** After the last file it starts again. */
+  nextSlide() {
+    this.show((this.index + 1) % this.playlist.length);
+  }
+
+  /** Shows the buttons of the slideshow for a while. */
+  wake() {
+    clearTimeout(this.idleTimer);
+    this.stage.classList.remove("idle");
+    if (this.slideshow && !this.slideshow.paused) this.idleTimer = setTimeout(() => this.stage.classList.add("idle"), IDLE_TIME);
+  }
+
+  // --------------------------------------------------------- Media players
+
+  /** Fills a list with the players that have all these features. */
+  renderPlayers(select, label, features) {
     const players = Object.values(this._hass.states)
       .filter(
         (state) =>
           state.entity_id.startsWith("media_player.") &&
           state.state !== "unavailable" &&
-          (state.attributes.supported_features || 0) & FEATURE_PLAY_MEDIA,
+          ((state.attributes.supported_features || 0) & features) === features,
       )
       .map((state) => ({ id: state.entity_id, name: state.attributes.friendly_name || state.entity_id }))
       .sort((a, b) => a.name.localeCompare(b.name));
-    this.playerSelect.hidden = !players.length;
-    this.playerSelect.replaceChildren(
-      el("option", { value: "" }, this.t("playOn")),
+    select.hidden = !players.length;
+    select.replaceChildren(
+      el("option", { value: "" }, label),
       ...players.map(({ id, name }) => el("option", { value: id }, name)),
     );
   }
@@ -1943,6 +2161,54 @@ class MediaExplorerPanel extends HTMLElement {
       text = this.t("playFailed", err.message || err);
     }
     if (this.showing === showing) this.status.textContent = text;
+  }
+
+  /** Queues only make sense for what has a length. */
+  get playable() {
+    return this.visible.filter((item) => item.type === "video" || item.type === "audio");
+  }
+
+  /** Replaces what a player plays with the files, as sorted and filtered now. */
+  async queueOn() {
+    const entityId = this.queueSelect.value;
+    const name = this.queueSelect.selectedOptions[0].textContent;
+    this.queueSelect.value = "";
+    const items = this.playable;
+    if (!entityId || !items.length || this.queueing) return;
+    this.queueing = true;
+    this.queueSelect.disabled = true;
+    const number = (value) => value.toLocaleString(this.locale);
+    const sending = items.slice(0, QUEUE_LIMIT);
+    this.showToast(this.t("queueing", number(sending.length), name));
+    let queued = 0;
+    let failed = 0;
+    let error;
+    for (const item of sending) {
+      try {
+        await this._hass.callService(
+          "media_player",
+          "play_media",
+          { media_content_id: item.id, media_content_type: item.mime || item.type, enqueue: queued ? "add" : "replace" },
+          { entity_id: entityId },
+        );
+        queued++;
+      } catch (err) {
+        error = err.message || String(err);
+        // One bad file is skipped, but a player that takes none is given up
+        if (++failed >= 3 && !queued) break;
+      }
+    }
+    this.queueing = false;
+    this.queueSelect.disabled = false;
+    if (!this.isConnected) return;
+    const text = [];
+    if (!queued) text.push(this.t("playFailed", error));
+    else if (queued < items.length) {
+      text.push(this.t("queuedPart", number(queued), number(items.length), name));
+      if (sending.length < items.length) text.push(this.t("queueLimit", number(QUEUE_LIMIT)));
+      if (failed) text.push(this.t("playFailed", error));
+    } else text.push(queued === 1 ? this.t("queuedOne", items[0].title, name) : this.t("queued", number(queued), name));
+    this.showToast(text.join("\n"));
   }
 }
 

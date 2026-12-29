@@ -214,6 +214,7 @@ def ws_set_last(
             vol.Optional("sort"): vol.In(("mtime", "name", "size", "type", "source")),
             vol.Optional("descending"): bool,
             vol.Optional("view"): vol.In(("grid", "list")),
+            vol.Optional("interval"): vol.All(int, vol.In((3, 5, 10, 30, 60))),
             vol.Optional("tile"): vol.All(int, vol.Range(min=120, max=400)),
             vol.Optional("kind"): vol.In(("all", "image", "video", "audio")),
             vol.Optional("only_new"): bool,
