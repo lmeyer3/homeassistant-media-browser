@@ -13,6 +13,7 @@ const PARALLEL_THUMBNAILS = 6;
 const HOVER_DELAY = 350;
 const FEATURE_PLAY_MEDIA = 512;
 const TOAST_TIME = 10000;
+const PROGRESS_STEP = 10; // Seconds of video between saving the position
 
 // Material Design Icons (Apache 2.0)
 const ICONS = {
@@ -75,6 +76,10 @@ const STRINGS = {
     star: "Star",
     starred: "Starred",
     onlyStarred: "Only starred files",
+    watched: "Watched",
+    partlyWatched: "Partly watched",
+    resumed: "Continued at {0}",
+    startOver: "Start over",
     noStarred: "There are no starred files here.",
     notSaved: "Could not save this: {0}",
     folderGone: "“{0}” is no longer there.",
@@ -163,6 +168,10 @@ const STRINGS = {
     star: "Mit Stern markieren",
     starred: "Mit Stern",
     onlyStarred: "Nur Dateien mit Stern",
+    watched: "Angesehen",
+    partlyWatched: "Teilweise angesehen",
+    resumed: "Fortgesetzt bei {0}",
+    startOver: "Von vorn beginnen",
     noStarred: "Hier gibt es keine Dateien mit Stern.",
     notSaved: "Das konnte nicht gespeichert werden: {0}",
     folderGone: "„{0}“ ist nicht mehr vorhanden.",
@@ -296,6 +305,8 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; overscroll-behav
 .star svg { width: 18px; height: 18px; }
 .list .star { left: 2px; bottom: 2px; padding: 1px; }
 .list .star svg { width: 14px; height: 14px; }
+.thumb .progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(0,0,0,.6); }
+.progress span { display: block; height: 100%; background: var(--primary-color); }
 .pins { margin: 0 0 20px; }
 .pins h2 { margin: 0 0 8px; font-size: 15px; font-weight: 500; }
 .pins ul { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
@@ -380,6 +391,7 @@ dialog.trash::backdrop { background: rgba(0,0,0,.6); }
 .toast span { white-space: pre-line; max-height: 40vh; overflow-y: auto; overflow-wrap: anywhere; padding: 6px 8px 6px 0; }
 .toast button { flex: none; padding: 8px 12px; border-radius: 6px; color: #8ecbff; font-weight: 500; }
 .toast button:hover { background: rgba(255,255,255,.12); }
+.toast.resumed { top: 16px; bottom: auto; }
 dialog { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
   background: #000; color: #fff; overflow: hidden; }
 dialog[open] { display: flex; flex-direction: column; }
@@ -549,6 +561,8 @@ class MediaExplorerPanel extends HTMLElement {
     this.onPopState = () => {
       if (this.dialog?.open && !history.state?.mediaExplorerItem) this.hideViewer();
     };
+    // The last event that is certain when an app or tab is closed
+    this.onVisibility = () => document.hidden && this.saveProgress();
   }
 
   set hass(hass) {
@@ -574,6 +588,7 @@ class MediaExplorerPanel extends HTMLElement {
 
   connectedCallback() {
     window.addEventListener("popstate", this.onPopState);
+    document.addEventListener("visibilitychange", this.onVisibility);
     // Home Assistant keeps panels around: rebuild what disconnecting released
     if (this.content && this.loaded) this.render();
     // It was only out of sight for a while, not opened anew
@@ -582,6 +597,7 @@ class MediaExplorerPanel extends HTMLElement {
 
   disconnectedCallback() {
     window.removeEventListener("popstate", this.onPopState);
+    document.removeEventListener("visibilitychange", this.onVisibility);
     if (this.dialog?.open) this.hideViewer();
     if (this.trashDialog?.open) this.closeTrash();
     this.hideToast();
@@ -1148,7 +1164,6 @@ class MediaExplorerPanel extends HTMLElement {
   renderItem(item) {
     const isFolder = item.type === "folder";
     const thumb = el("div", { className: "thumb" }, icon({ folder: "folder", image: "image", video: "video", audio: "music" }[item.type] || "file"));
-    if (item.type === "video") thumb.append(el("span", { className: "badge" }, icon("play")));
     if (this.isNew(item)) thumb.append(el("span", { className: "new" }, this.t("new")));
     if (!isFolder) thumb.append(el("span", { className: "star", role: "img", "aria-label": this.t("starred") }, icon("star")));
     thumb.append(el("span", { className: "mark" }, icon("check")));
@@ -1177,11 +1192,24 @@ class MediaExplorerPanel extends HTMLElement {
     );
     button.item = item;
     this.markSelected(button);
+    this.markProgress(button);
     if (item.type === "video" && this.folder.local) {
       button.addEventListener("pointerenter", (ev) => ev.pointerType === "mouse" && this.startHover(item, thumb));
       button.addEventListener("pointerleave", () => this.stopHover());
     }
     return button;
+  }
+
+  /** Shows on a video if it was watched, and how far. */
+  markProgress({ item, firstChild: thumb }) {
+    if (item.type !== "video") return;
+    for (const old of thumb.querySelectorAll(".badge, .progress")) old.remove();
+    const { watched, position, duration } = item.progress || {};
+    const label = (key) => ({ role: "img", title: this.t(key), "aria-label": this.t(key) });
+    thumb.append(el("span", { className: "badge", ...(watched ? label("watched") : {}) }, icon(watched ? "check" : "play")));
+    if (!position) return;
+    const bar = el("span", { style: `width:${(100 * position) / duration}%` });
+    thumb.append(el("span", { className: "progress", ...label("partlyWatched") }, bar));
   }
 
   // ----------------------------------------------------------------- Days
@@ -1254,6 +1282,13 @@ class MediaExplorerPanel extends HTMLElement {
     if (seconds === undefined) return "";
     const options = { timeZone: this.timeZone, dateStyle: "medium", timeStyle: "short" };
     return this.dateFormat("time", this.locale, options).format(seconds * 1000);
+  }
+
+  /** A position in a video, as in 1:02:03. */
+  formatPosition(seconds) {
+    const parts = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, Math.floor(seconds) % 60];
+    if (!parts[0]) parts.shift();
+    return parts.map((part, index) => (index ? String(part).padStart(2, "0") : part)).join(":");
   }
 
   formatSize(bytes) {
@@ -1684,6 +1719,13 @@ class MediaExplorerPanel extends HTMLElement {
     this.previousButton = iconButton("chevronLeft", this.t("previous"), () => this.show(this.index - 1), "icon arrow previous");
     this.nextButton = iconButton("chevronRight", this.t("next"), () => this.show(this.index + 1), "icon arrow next");
     this.status = el("div", { className: "status", role: "status" });
+    this.resumedText = el("span");
+    this.resumedBar = el(
+      "div",
+      { className: "toast resumed", role: "status", hidden: true },
+      this.resumedText,
+      el("button", { type: "button", onclick: () => this.startOver() }, this.t("startOver")),
+    );
     this.stage = el("div", { className: "stage" });
     let touch;
     this.stage.addEventListener("touchstart", (ev) => {
@@ -1745,7 +1787,74 @@ class MediaExplorerPanel extends HTMLElement {
     if (this.toast.parentNode === this.dialog) this.shadowRoot.append(this.toast);
   }
 
+  /** Resumes a video in the viewer, and remembers how far it was watched. */
+  watch(item, player) {
+    const watching = (this.watching = { item, player, ready: false });
+    const save = () => this.watching === watching && this.saveProgress();
+    player.addEventListener(
+      "loadedmetadata",
+      () => {
+        if (this.watching !== watching) return;
+        const position = item.progress?.position;
+        if (position && position < player.duration) {
+          player.currentTime = position;
+          this.showResumed(position);
+        }
+        watching.saved = player.currentTime;
+        watching.ready = true;
+      },
+      { once: true },
+    );
+    player.addEventListener("timeupdate", () => Math.abs(player.currentTime - watching.saved) >= PROGRESS_STEP && save());
+    player.addEventListener("pause", save);
+    player.addEventListener("ended", save);
+  }
+
+  async saveProgress() {
+    const { item, player, ready, saved } = this.watching || {};
+    // Live streams have no end
+    if (!ready || player.currentTime === saved || !Number.isFinite(player.duration)) return;
+    const position = (this.watching.saved = player.currentTime);
+    const message = { type: "media_explorer/set_progress", media_id: item.id, position, duration: player.duration, mtime: item.mtime };
+    let progress;
+    try {
+      ({ progress } = await this._hass.callWS(message));
+    } catch {
+      return; // Tried again with the next position
+    }
+    // The list may have been loaded again since the viewer was opened
+    for (const other of [item, ...this.items]) if (other.id === item.id) other.progress = progress;
+    for (const button of this.list?.querySelectorAll(".item.video") || []) if (button.item.id === item.id) this.markProgress(button);
+  }
+
+  showResumed(position) {
+    this.hideResumed();
+    this.resumedText.textContent = this.t("resumed", this.formatPosition(position));
+    this.resumedBar.hidden = false;
+    const expire = () => {
+      if (this.resumedBar.matches(":hover, :focus-within")) this.resumedTimer = setTimeout(expire, 1000);
+      else this.hideResumed();
+    };
+    this.resumedTimer = setTimeout(expire, TOAST_TIME);
+  }
+
+  hideResumed() {
+    clearTimeout(this.resumedTimer);
+    this.resumedBar.hidden = true;
+  }
+
+  startOver() {
+    const { player } = this.watching;
+    this.hideResumed();
+    player.currentTime = 0;
+    player.focus();
+    player.play().catch(() => {}); // The player shows that it is paused
+  }
+
   stopMedia() {
+    this.saveProgress();
+    this.watching = undefined; // Before the events of stopping, which report position 0
+    this.hideResumed();
     for (const media of this.stage.querySelectorAll("video, audio")) {
       media.pause();
       media.removeAttribute("src");
@@ -1768,7 +1877,7 @@ class MediaExplorerPanel extends HTMLElement {
     this.previousButton.hidden = index === 0;
     this.nextButton.hidden = index === this.playlist.length - 1;
     this.downloadLink.hidden = true;
-    const place = (node) => this.stage.replaceChildren(node, this.previousButton, this.nextButton, this.status);
+    const place = (node) => this.stage.replaceChildren(node, this.previousButton, this.nextButton, this.resumedBar, this.status);
     place(el("p", {}, this.t("loading")));
 
     let media;
@@ -1791,6 +1900,7 @@ class MediaExplorerPanel extends HTMLElement {
     } else {
       const tag = mime.startsWith("audio/") ? "audio" : "video";
       const player = el(tag, { controls: true, autoplay: true, playsInline: true, src: media.url, onerror });
+      if (tag === "video") this.watch(item, player);
       place(player);
     }
   }

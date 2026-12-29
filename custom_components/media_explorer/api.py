@@ -83,6 +83,12 @@ async def ws_browse(
         for item in result["items"]:
             if item["id"] in stars:
                 item["starred"] = True
+            if item["type"] == "video" and (
+                progress := users.progress(
+                    connection.user.id, item["id"], item.get("mtime")
+                )
+            ):
+                item["progress"] = progress
         result["pinned"] = any(pin["id"] == result["id"] for pin in pins)
         connection.send_result(msg["id"], {**result, "new_since": new_since})
 
@@ -273,6 +279,32 @@ def ws_star(
         connection.send_error(msg["id"], "too_many", "Too many starred files")
     else:
         connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_progress",
+        vol.Required("media_id"): vol.All(MEDIA_ID, vol.Length(min=1)),
+        vol.Required("position"): vol.All(vol.Coerce(float), vol.Range(min=0)),
+        vol.Required("duration"): vol.All(
+            vol.Coerce(float), vol.Range(min=0, min_included=False)
+        ),
+        # As listed, to notice when another video takes the name
+        vol.Optional("mtime", default=None): vol.Any(None, vol.Coerce(float)),
+    }
+)
+@callback
+def ws_set_progress(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Remember how far the user has watched a video."""
+    users: UserData = hass.data[DATA_USERS]
+    user_id, media_id, mtime = connection.user.id, msg["media_id"], msg["mtime"]
+    users.set_progress(user_id, media_id, msg["position"], msg["duration"], mtime)
+    progress = users.progress(user_id, media_id, mtime)
+    connection.send_result(msg["id"], {"progress": progress})
 
 
 def _convert(hass: HomeAssistant, child: BrowseMedia) -> dict[str, Any]:
