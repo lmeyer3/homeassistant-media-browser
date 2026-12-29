@@ -56,6 +56,20 @@ homeassistant:
 - Favourites are stored for your user, on all your devices. Pin a folder with the pin at the top right while it is open, and star a file in the viewer. The filter shows the starred files of the open folder; turn on "Include subfolders" to find those further down. If a pinned folder or starred file is moved or renamed, it has to be marked again.
 - Like the built-in media browser, every logged-in user can see all media.
 
+## Removing
+
+Removing the integration does not touch the trash, but nothing deletes old files from it any more. So before you remove Media Explorer, open the trash, restore what you want to keep and choose **Empty trash**.
+
+If it is removed already, you can install it again: after the restart, everything older than 30 days is deleted for good and the rest is back in the trash. Or clear it by hand. In a terminal with access to your media folders, this lists every trash in `/media`; repeat it for your other media folders:
+
+```sh
+find /media -type d -name ".media_explorer~trash"
+```
+
+Each trash has one hidden folder per item with the deleted file or folder under its old name, and a `.json` file that says where it was. Move out what you want to keep, then delete the `.media_explorer~trash` folders.
+
+Media Explorer's own data can go too: `.cache/media_explorer`, `.storage/media_explorer.trash` and `.storage/media_explorer.users` in your `config` folder.
+
 ## Tests
 
 ```sh
