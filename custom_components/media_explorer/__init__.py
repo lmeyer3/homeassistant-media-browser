@@ -22,9 +22,10 @@ from .api import (
     ws_trash_list,
     ws_trash_restore,
 )
-from .const import DATA_CACHE, DATA_TRASH, DOMAIN, PANEL_URL, STATIC_URL
+from .const import DATA_CACHE, DATA_TRASH, DATA_USERS, DOMAIN, PANEL_URL, STATIC_URL
 from .thumbnails import ThumbnailCache
 from .trash import Trash
+from .user_data import UserData
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -34,6 +35,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     cache = hass.data[DATA_CACHE] = ThumbnailCache(hass)
     trash = hass.data[DATA_TRASH] = Trash(hass, cache)
     await trash.async_load()
+    users = hass.data[DATA_USERS] = UserData(hass)
+    await users.async_load()
     hass.http.register_view(ThumbnailView(hass, cache))
     websocket_api.async_register_command(hass, ws_browse)
     websocket_api.async_register_command(hass, ws_delete)

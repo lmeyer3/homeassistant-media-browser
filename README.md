@@ -8,6 +8,7 @@ A media browser for your Home Assistant sidebar with the things the built-in one
 - **Full-screen viewer** with arrow keys and swiping, download, and "Play on…" for your media players
 - **Delete** single files from the viewer, or select many files and folders at once, with undo and a trash (administrators only)
 - **Filters** by name and by images, videos or audio
+- **New** files since your last visit have a badge and their own filter
 - **Include subfolders** to see everything below a folder at once, for example all camera snapshots by date
 - Grid with adjustable thumbnail size, or a list
 - English and German, light and dark themes, phones
@@ -40,6 +41,7 @@ homeassistant:
 
 - Generated thumbnails, video previews, dates, sizes, downloads and "Include subfolders" need local media folders. Other sources, such as cameras or Radio Browser, provide no dates or sizes. They can be sorted by name and show the thumbnails they supply.
 - "Date" is the file's modification date, not the date a photo was taken.
+- A file is new if its date is later than the end of your last visit, for each user separately. A visit ends when you open no folder for 30 minutes; until then the badges stay. Files copied with an older date, and files of sources without dates, are never marked as new. On your very first visit nothing is new.
 - "Include subfolders" shows at most the 5,000 newest files.
 - Whether a video plays depends on your browser. H.265 recordings, for example, often do not, but still get a thumbnail.
 - Thumbnails are stored in `config/.cache/media_explorer`, up to about 500 MB. The limit is applied when Home Assistant starts. You can delete the folder at any time.

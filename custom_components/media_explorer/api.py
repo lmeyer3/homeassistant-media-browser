@@ -15,7 +15,7 @@ from homeassistant.components.media_player import BrowseError, BrowseMedia
 from homeassistant.components.media_source import async_browse_media
 from homeassistant.core import HomeAssistant, callback
 
-from .const import DATA_TRASH, DOMAIN, LOCAL_PREFIX
+from .const import DATA_TRASH, DATA_USERS, DOMAIN, LOCAL_PREFIX
 from .library import (
     InvalidMediaId,
     ProtectedFolder,
@@ -27,6 +27,7 @@ from .library import (
 )
 from .thumbnails import ThumbnailCache
 from .trash import Trash
+from .user_data import UserData
 
 URL_EXPIRY = timedelta(hours=24)
 CLASS_TO_TYPE = {"image": "image", "video": "video", "movie": "video", "music": "audio"}
@@ -56,6 +57,9 @@ async def ws_browse(
 ) -> None:
     """List a folder of any media source."""
     media_id: str = msg["media_id"]
+    users: UserData = hass.data[DATA_USERS]
+    # Before listing, so that nothing added meanwhile is missed next time
+    new_since = users.visit(connection.user.id)
     try:
         if is_local(media_id):
             result = await _async_browse_local(hass, media_id, msg["recursive"])
@@ -70,7 +74,7 @@ async def ws_browse(
     except (BrowseError, OSError) as err:
         connection.send_error(msg["id"], "browse_failed", str(err))
     else:
-        connection.send_result(msg["id"], result)
+        connection.send_result(msg["id"], {**result, "new_since": new_since})
 
 
 async def _async_browse_local(

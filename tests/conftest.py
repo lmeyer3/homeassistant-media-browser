@@ -6,9 +6,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from custom_components.media_explorer.const import DATA_CACHE, DATA_TRASH, LOCAL_PREFIX
+from custom_components.media_explorer.const import (
+    DATA_CACHE,
+    DATA_TRASH,
+    DATA_USERS,
+    LOCAL_PREFIX,
+)
 from custom_components.media_explorer.thumbnails import ThumbnailCache
 from custom_components.media_explorer.trash import Trash
+from custom_components.media_explorer.user_data import UserData
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import Unauthorized
 
@@ -63,6 +69,7 @@ def run(media, tmp_path_factory):
             cache = hass.data[DATA_CACHE] = ThumbnailCache(hass)
             trash = hass.data[DATA_TRASH] = Trash(hass, cache)
             await trash.async_load()
+            hass.data[DATA_USERS] = UserData(hass)
             try:
                 await test(Client(hass))
             finally:

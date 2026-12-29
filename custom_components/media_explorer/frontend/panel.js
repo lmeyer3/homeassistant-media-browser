@@ -61,6 +61,9 @@ const STRINGS = {
     list: "List",
     tile: "Thumbnail size",
     recursive: "Include subfolders",
+    new: "New",
+    onlyNew: "Only files added since your last visit",
+    noNew: "No files were added since your last visit.",
     refresh: "Refresh",
     empty: "This folder has no media.",
     noMatch: "Nothing matches your filter.",
@@ -133,6 +136,9 @@ const STRINGS = {
     list: "Liste",
     tile: "Größe der Vorschaubilder",
     recursive: "Unterordner einbeziehen",
+    new: "Neu",
+    onlyNew: "Nur Dateien, die seit deinem letzten Besuch dazugekommen sind",
+    noNew: "Seit deinem letzten Besuch sind keine Dateien dazugekommen.",
     refresh: "Aktualisieren",
     empty: "Dieser Ordner enthält keine Medien.",
     noMatch: "Kein Eintrag passt zum Filter.",
@@ -242,6 +248,8 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; overscroll-behav
 .thumb.contain img { object-fit: contain; padding: 14%; }
 .thumb .badge { position: absolute; right: 6px; bottom: 6px; padding: 3px; border-radius: 50%;
   background: rgba(0,0,0,.6); color: #fff; }
+.thumb .new { position: absolute; right: 6px; top: 6px; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 500;
+  background: var(--primary-color); color: var(--text-primary-color, #fff); }
 .badge svg { width: 18px; height: 18px; }
 .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .meta { color: var(--secondary-text-color); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -262,6 +270,7 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; overscroll-behav
 .list .date, .list .bytes { font-size: 13px; }
 .list .bytes { text-align: right; }
 .list .badge { right: 2px; bottom: 2px; padding: 1px; }
+.list .new { right: 2px; top: 2px; padding: 0 5px; font-size: 10px; }
 .list .badge svg { width: 14px; height: 14px; }
 .folder .thumb { color: var(--primary-color); }
 .selection { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; flex: none;
@@ -273,7 +282,7 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; overscroll-behav
 .text-button.danger:hover { filter: brightness(1.1); }
 .text-button:disabled { opacity: .4; cursor: default; filter: none; }
 .toggle { border: 1px solid var(--divider-color); border-radius: 8px; width: 38px; height: 38px; }
-.toggle[aria-pressed=true] { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+.toggle[aria-pressed=true], .filter[aria-pressed=true] { background: var(--primary-color); color: var(--text-primary-color, #fff); }
 .mark { display: none; position: absolute; z-index: 1; left: 6px; top: 6px; width: 24px; height: 24px; border-radius: 50%;
   place-items: center; border: 2px solid #fff; background: rgba(0,0,0,.4); color: #fff; }
 .mark svg { width: 16px; height: 16px; opacity: 0; }
@@ -472,6 +481,7 @@ class MediaExplorerPanel extends HTMLElement {
     this.crumbs = readJson(sessionStorage, CRUMBS_KEY);
     this.filter = "";
     this.kind = "all";
+    this.onlyNew = false;
     this.recursive = false;
     this.items = [];
     this.visible = [];
@@ -571,6 +581,19 @@ class MediaExplorerPanel extends HTMLElement {
       ),
     );
     this.kindGroup = el("div", { className: "group" }, ...this.kindButtons);
+    this.newButton = el(
+      "button",
+      {
+        type: "button",
+        className: "text-button filter",
+        title: this.t("onlyNew"),
+        onclick: () => {
+          this.onlyNew = !this.onlyNew;
+          this.render();
+        },
+      },
+      this.t("new"),
+    );
     this.sortSelect = el("select", {
       title: this.t("sort"),
       "aria-label": this.t("sort"),
@@ -636,6 +659,7 @@ class MediaExplorerPanel extends HTMLElement {
         { className: "controls" },
         el("div", { className: "search" }, icon("magnify"), this.searchInput),
         this.kindGroup,
+        this.newButton,
         el("div", { className: "group" }, this.sortSelect, this.orderButton),
         el("div", { className: "group" }, this.gridButton, this.listButton),
         this.tileInput,
@@ -681,6 +705,7 @@ class MediaExplorerPanel extends HTMLElement {
       this.currentId = id;
       this.filter = this.searchInput.value = "";
       this.kind = "all";
+      this.onlyNew = false;
       this.recursive = this.recursiveInput.checked = false;
       this.folder = undefined;
       this.renderCrumbs();
@@ -722,11 +747,17 @@ class MediaExplorerPanel extends HTMLElement {
     return this.sortOptions[0] === "source" ? { sort: "source", descending: false } : { sort: "mtime", descending: true };
   }
 
+  /** Files without a date are never new, and folders only change. */
+  isNew(item) {
+    return item.type !== "folder" && item.mtime > this.folder.new_since;
+  }
+
   computeVisible() {
     const needle = this.filter.trim().toLocaleLowerCase();
     const items = this.items.filter(
       (item) =>
         (this.kind === "all" || item.type === this.kind || item.type === "folder") &&
+        (!this.onlyNew || this.isNew(item)) &&
         (!needle || item.title.toLocaleLowerCase().includes(needle)),
     );
     const { sort, descending } = this.sorting;
@@ -790,6 +821,8 @@ class MediaExplorerPanel extends HTMLElement {
     this.orderButton.hidden = sort === "source";
     for (const button of this.kindButtons) button.setAttribute("aria-pressed", button.value === this.kind);
     this.kindGroup.hidden = !this.items.some((item) => ["image", "video", "audio"].includes(item.type));
+    this.newButton.setAttribute("aria-pressed", this.onlyNew);
+    this.newButton.hidden = !this.onlyNew && !this.items.some((item) => item.type !== "folder" && item.mtime !== undefined);
     this.gridButton.setAttribute("aria-pressed", this.prefs.view === "grid");
     this.listButton.setAttribute("aria-pressed", this.prefs.view === "list");
     this.tileInput.hidden = this.prefs.view !== "grid";
@@ -812,7 +845,7 @@ class MediaExplorerPanel extends HTMLElement {
     const total = this.visible.length;
     this.count.textContent = total === 1 ? this.t("item") : this.t("items", total.toLocaleString(this.locale));
     if (!total) {
-      this.showMessage(this.t(this.items.length ? "noMatch" : "empty"));
+      this.showMessage(this.t(this.onlyNew && !this.items.some((item) => this.isNew(item)) ? "noNew" : this.items.length ? "noMatch" : "empty"));
       return;
     }
     this.stopHover();
@@ -852,6 +885,7 @@ class MediaExplorerPanel extends HTMLElement {
     const isFolder = item.type === "folder";
     const thumb = el("div", { className: "thumb" }, icon({ folder: "folder", image: "image", video: "video", audio: "music" }[item.type] || "file"));
     if (item.type === "video") thumb.append(el("span", { className: "badge" }, icon("play")));
+    if (this.isNew(item)) thumb.append(el("span", { className: "new" }, this.t("new")));
     thumb.append(el("span", { className: "mark" }, icon("check")));
     if (item.thumbnail) {
       if (isFolder) thumb.classList.add("contain");
