@@ -102,22 +102,26 @@ def list_folder(path: Path, media_id: str) -> list[dict[str, Any]]:
     return [item for item, _ in _scan(str(path), media_id.rstrip("/"))]
 
 
+def is_media_file(path: Path) -> bool:
+    """Return if this is an existing file that would be listed."""
+    return media_type(path.name) is not None and path.is_file()
+
+
 def missing_folders(folders: Mapping[str, Path]) -> set[str]:
     """Return the IDs of the folders that do not exist."""
     return {media_id for media_id, path in folders.items() if not path.is_dir()}
 
 
-def list_recursive(
-    path: Path, media_id: str, keep: Container[str] = ()
-) -> tuple[list[dict[str, Any]], bool]:
-    """List all files below a folder, and if older ones had to be left out.
-
-    Files with an ID in keep are never left out.
-    """
-    items: list[dict[str, Any]] = []
+def _walk(
+    path: Path,
+    media_id: str,
+    seen: set[tuple[int, int]] | None = None,
+    recursive: bool = True,
+) -> Iterator[dict[str, Any]]:
+    """Yield all files below a folder, except in folders already seen."""
     root = media_id.rstrip("/")
     pending = [(str(path), root)]
-    seen: set[tuple[int, int]] = set()
+    seen = set() if seen is None else seen
     while pending:
         folder, folder_id = pending.pop()
         try:
@@ -128,17 +132,42 @@ def list_recursive(
             seen.add((stat.st_dev, stat.st_ino))
             for item, entry in _scan(folder, folder_id):
                 if item["type"] == "folder":
-                    pending.append((entry.path, item["id"]))
+                    if recursive:
+                        pending.append((entry.path, item["id"]))
                     continue
                 item["folder"] = folder_id[len(root) + 1 :]
-                items.append(item)
+                yield item
         except OSError:  # Unreadable subfolder: show the rest
             if folder_id == root:
                 raise
+
+
+def list_recursive(
+    path: Path, media_id: str, keep: Container[str] = ()
+) -> tuple[list[dict[str, Any]], bool]:
+    """List all files below a folder, and if older ones had to be left out.
+
+    Files with an ID in keep are never left out.
+    """
+    items = list(_walk(path, media_id))
     if len(items) <= MAX_RECURSIVE_ITEMS:
         return items, False
     items.sort(key=lambda item: (item["id"] in keep, item["mtime"]), reverse=True)
     return items[:MAX_RECURSIVE_ITEMS], True
+
+
+def walk_folders(
+    folders: Mapping[str, Path], recursive: bool
+) -> Iterator[tuple[Path, dict[str, Any]]]:
+    """Yield the path and data of all files in the folders by ID, each once."""
+    seen: set[tuple[int, int]] = set()  # Media folders can be inside each other
+    for media_id, path in folders.items():
+        try:
+            for item in _walk(path, media_id, seen, recursive):
+                yield path / item["id"][len(media_id) + 1 :], item
+        except OSError:  # One of several media folders is not there
+            if len(folders) == 1:
+                raise
 
 
 def _mount_points() -> list[Path]:

@@ -8,10 +8,14 @@ import pytest
 
 from custom_components.media_explorer.const import (
     DATA_CACHE,
+    DATA_DATES,
+    DATA_LATEST,
     DATA_TRASH,
     DATA_USERS,
     LOCAL_PREFIX,
 )
+from custom_components.media_explorer.dates import PhotoDates
+from custom_components.media_explorer.latest import LatestFiles
 from custom_components.media_explorer.thumbnails import ThumbnailCache
 from custom_components.media_explorer.trash import Trash
 from custom_components.media_explorer.user_data import UserData
@@ -48,6 +52,7 @@ class Client:
             user=self.user,
             send_result=lambda _, result=None: answer.set_result(result),
             send_error=lambda _, code, text: answer.set_result(code),
+            async_handle_exception=lambda _, err: answer.set_exception(err),
         )
         schema = command._ws_schema
         message = {"id": 1, "type": command._ws_command, **message}
@@ -69,6 +74,8 @@ def run(media, tmp_path_factory):
             cache = hass.data[DATA_CACHE] = ThumbnailCache(hass)
             trash = hass.data[DATA_TRASH] = Trash(hass, cache)
             await trash.async_load()
+            hass.data[DATA_LATEST] = LatestFiles(hass)
+            hass.data[DATA_DATES] = PhotoDates(hass)
             hass.data[DATA_USERS] = UserData(hass)
             try:
                 await test(Client(hass))

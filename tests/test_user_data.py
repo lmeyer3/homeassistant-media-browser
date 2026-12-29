@@ -1,5 +1,7 @@
 """Tests for what is remembered for each user."""
 
+import os
+
 import pytest
 import voluptuous as vol
 
@@ -11,6 +13,7 @@ from custom_components.media_explorer.api import (
     ws_pin,
     ws_set_folder,
     ws_set_last,
+    ws_set_progress,
     ws_star,
     ws_trash_restore,
     ws_user_data,
@@ -115,7 +118,7 @@ def test_remembers_settings_of_each_folder(run, root) -> None:
             (root, {"sort": "name", "descending": False}),
             (sub, {"view": "list", "tile": 300}),
             (sub, {"kind": "video", "only_starred": True, "recursive": True}),
-            (sub, {"tile": 120}),
+            (sub, {"tile": 120, "interval": 10}),
         ):
             await client.call(ws_set_folder, media_id=media_id, settings=settings)
         await _restart(client)
@@ -124,6 +127,7 @@ def test_remembers_settings_of_each_folder(run, root) -> None:
             sub: {
                 "view": "list",
                 "tile": 120,
+                "interval": 10,
                 "kind": "video",
                 "only_starred": True,
                 "recursive": True,
@@ -148,7 +152,15 @@ def test_limits_remembered_folders(run, monkeypatch) -> None:
 
 @pytest.mark.parametrize(
     "settings",
-    [{"sort": "evil"}, {"tile": 10**9}, {"kind": 1}, {"only_new": True}, {"view": None}],
+    [
+        {"sort": "evil"},
+        {"tile": 10**9},
+        {"interval": 0},
+        {"kind": 1},
+        {"only_new": True},
+        {"other": 1},
+        {"view": None},
+    ],
 )
 def test_rejects_unknown_settings(run, root, settings) -> None:
     """Only settings the panel knows are stored."""
@@ -246,5 +258,96 @@ def test_too_many_favourites(run, root, monkeypatch) -> None:
             assert await client.call(command, media_id="b", **extra) == "too_many"
             assert await client.call(command, media_id="a", **extra) is None
         assert client.hass.data[DATA_USERS].stars("anna") == {"a"}
+
+    run(test)
+
+
+def test_remembers_progress_of_videos(run, media, root) -> None:
+    """Partly and fully watched videos are marked for this user only."""
+
+    async def test(client):
+        video = f"{root}/b.mp4"
+
+        async def listed():
+            result = await client.call(ws_browse, media_id=root)
+            return next(i for i in result["items"] if i["id"] == video).get("progress")
+
+        async def watch(position):
+            await client.call(
+                ws_set_progress,
+                media_id=video,
+                position=position,
+                duration=100,
+                mtime=1001,
+            )
+            return await listed()
+
+        assert await watch(2) is None  # Just had a look
+        assert await watch(40) == {"position": 40, "duration": 100, "watched": False}
+        await _restart(client)
+        assert (await listed())["position"] == 40
+        assert await watch(1) is None  # Started over
+        assert await watch(96) == {"position": 0, "duration": 100, "watched": True}
+        # Watching again does not take the mark away
+        assert await watch(50) == {"position": 50, "duration": 100, "watched": True}
+        assert await watch(0) == {"position": 0, "duration": 100, "watched": True}
+        client.user.id = "ben"
+        assert await listed() is None
+        client.user.id = "anna"
+        os.utime(media / "b.mp4", (2000, 2000))  # Another video with this name
+        assert await listed() is None
+
+    run(test)
+
+
+def test_progress_survives_the_trash(run, root) -> None:
+    """Restoring a video restores its mark."""
+
+    async def test(client):
+        video = {"media_id": f"{root}/b.mp4"}
+        await client.call(
+            ws_set_progress, **video, position=100, duration=100, mtime=1001
+        )
+        result = await client.call(ws_delete, **video)
+        await client.call(ws_trash_restore, trash_id=result["trash_id"])
+        items = (await client.call(ws_browse, media_id=root))["items"]
+        assert [i["title"] for i in items if "progress" in i] == ["b.mp4"]
+
+    run(test)
+
+
+def test_limits_remembered_progress(run, monkeypatch) -> None:
+    """The videos watched longest ago are forgotten first."""
+    monkeypatch.setattr(user_data, "MAX_PROGRESS", 2)
+
+    async def test(client):
+        users = client.hass.data[DATA_USERS]
+        for media_id in ("a", "b", "a", "c"):
+            users.set_progress("anna", media_id, 50, 100, None)
+        assert users.progress("anna", "b", None) is None
+        assert users.progress("anna", "a", None)
+        assert users.progress("anna", "c", None)
+
+    run(test)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"position": -1},
+        {"position": float("nan")},
+        {"duration": 0},
+        {"duration": None},
+        {"media_id": ""},
+        {"mtime": "x"},
+    ],
+)
+def test_rejects_invalid_progress(run, change) -> None:
+    """Nothing is stored that the panel could not show."""
+
+    async def test(client):
+        message = {"media_id": "a", "position": 1, "duration": 2, **change}
+        with pytest.raises(vol.Invalid):
+            await client.call(ws_set_progress, **message)
 
     run(test)

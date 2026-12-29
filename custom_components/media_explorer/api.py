@@ -16,11 +16,21 @@ from homeassistant.components.media_player import BrowseError, BrowseMedia
 from homeassistant.components.media_source import async_browse_media
 from homeassistant.core import HomeAssistant, callback
 
-from .const import DATA_TRASH, DATA_USERS, DOMAIN, LOCAL_PREFIX
+from .const import (
+    DATA_DATES,
+    DATA_LATEST,
+    DATA_TRASH,
+    DATA_USERS,
+    DOMAIN,
+    LOCAL_PREFIX,
+)
+from .dates import PhotoDates
+from .latest import MAX_COUNT, LatestFiles
 from .library import (
     InvalidMediaId,
     ProtectedFolder,
     is_local,
+    is_media_file,
     list_folder,
     list_recursive,
     media_type,
@@ -50,6 +60,12 @@ def _sign(hass: HomeAssistant, url: str) -> str:
         vol.Required("type"): f"{DOMAIN}/browse",
         vol.Optional("media_id", default=""): str,
         vol.Optional("recursive", default=False): bool,
+        # Add when photos were taken, which has to be read from each new file
+        vol.Optional("taken", default=False): bool,
+        # A file that a link points to, to list it in any case
+        vol.Optional("file"): str,
+        # Choosing a folder for a dashboard is no visit
+        vol.Optional("visit", default=True): bool,
     }
 )
 @websocket_api.async_response
@@ -62,11 +78,14 @@ async def ws_browse(
     media_id: str = msg["media_id"]
     users: UserData = hass.data[DATA_USERS]
     # Before listing, so that nothing added meanwhile is missed next time
-    new_since = users.visit(connection.user.id)
+    new_since = users.visit(connection.user.id) if msg["visit"] else None
     stars = users.stars(connection.user.id)
+    keep = stars | {msg["file"]} if "file" in msg else stars
     try:
         if is_local(media_id):
-            result = await _async_browse_local(hass, media_id, msg["recursive"], stars)
+            result = await _async_browse_local(
+                hass, media_id, msg["recursive"], msg["taken"], keep
+            )
         else:
             result = await _async_browse_source(hass, media_id)
         pins = users.pins(connection.user.id)
@@ -75,6 +94,10 @@ async def ws_browse(
     except InvalidMediaId as err:
         connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
     except (FileNotFoundError, NotADirectoryError):
+        # The panel opens links to files and folders alike
+        if await _async_is_media_file(hass, media_id):
+            connection.send_error(msg["id"], "is_file", "This is a file")
+            return
         connection.send_error(
             msg["id"], websocket_api.ERR_NOT_FOUND, "Folder does not exist"
         )
@@ -84,8 +107,24 @@ async def ws_browse(
         for item in result["items"]:
             if item["id"] in stars:
                 item["starred"] = True
+            if item["type"] == "video" and (
+                progress := users.progress(
+                    connection.user.id, item["id"], item.get("mtime")
+                )
+            ):
+                item["progress"] = progress
         result["pinned"] = any(pin["id"] == result["id"] for pin in pins)
         connection.send_result(msg["id"], {**result, "new_since": new_since})
+
+
+async def _async_is_media_file(hass: HomeAssistant, media_id: str) -> bool:
+    media_dirs = hass.config.media_dirs
+    try:
+        dir_id, location = parse_id(media_dirs, media_id)
+    except InvalidMediaId:  # The top level, if the only media folder is missing
+        return False
+    path = Path(media_dirs[dir_id], location)
+    return await hass.async_add_executor_job(is_media_file, path)
 
 
 async def _async_check_pins(
@@ -109,7 +148,7 @@ async def _async_check_pins(
 
 
 async def _async_browse_local(
-    hass: HomeAssistant, media_id: str, recursive: bool, stars: set[str]
+    hass: HomeAssistant, media_id: str, recursive: bool, taken: bool, keep: set[str]
 ) -> dict[str, Any]:
     media_dirs = hass.config.media_dirs
     media_id = media_id.rstrip("/")
@@ -130,10 +169,13 @@ async def _async_browse_local(
     truncated = False
     if recursive:
         items, truncated = await hass.async_add_executor_job(
-            list_recursive, path, media_id, stars
+            list_recursive, path, media_id, keep
         )
     else:
         items = await hass.async_add_executor_job(list_folder, path, media_id)
+    if taken:
+        dates: PhotoDates = hass.data[DATA_DATES]
+        await dates.async_add(items, path, media_id)
     return {
         "id": media_id,
         "title": path.name if location else dir_id,
@@ -155,6 +197,52 @@ async def _async_browse_source(hass: HomeAssistant, media_id: str) -> dict[str, 
             if child.media_content_id not in HIDDEN_SOURCES
         ],
     }
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/latest",
+        # Without a folder, the files of all media folders
+        vol.Optional("media_id", default=LOCAL_PREFIX): str,
+        vol.Optional("count", default=6): vol.All(int, vol.Range(min=1, max=MAX_COUNT)),
+        vol.Optional("kind", default="all"): vol.In(("all", "image", "video", "audio")),
+        vol.Optional("recursive", default=True): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_latest(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return the newest local files, for the dashboard card.
+
+    This is no visit, as dashboards can stay open all day.
+    """
+    media_dirs = hass.config.media_dirs
+    media_id = msg["media_id"].rstrip("/")
+    try:
+        if media_id == LOCAL_PREFIX:
+            folders = {
+                f"{LOCAL_PREFIX}/{name}": Path(path) for name, path in media_dirs.items()
+            }
+        else:
+            dir_id, location = parse_id(media_dirs, media_id)
+            folders = {media_id: Path(media_dirs[dir_id], location)}
+        latest: LatestFiles = hass.data[DATA_LATEST]
+        items = await latest.async_get(
+            folders, msg["count"], msg["kind"], msg["recursive"]
+        )
+    except InvalidMediaId as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+    except (FileNotFoundError, NotADirectoryError):
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_FOUND, "Folder does not exist"
+        )
+    except OSError as err:
+        connection.send_error(msg["id"], "browse_failed", str(err))
+    else:
+        connection.send_result(msg["id"], {"items": items})
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/user_data"})
@@ -206,9 +294,12 @@ def ws_set_last(
         vol.Required("type"): f"{DOMAIN}/set_folder",
         vol.Required("media_id"): MEDIA_ID,
         vol.Required("settings"): {
-            vol.Optional("sort"): vol.In(("mtime", "name", "size", "type", "source")),
+            vol.Optional("sort"): vol.In(
+                ("mtime", "taken", "name", "size", "type", "source")
+            ),
             vol.Optional("descending"): bool,
             vol.Optional("view"): vol.In(("grid", "list")),
+            vol.Optional("interval"): vol.All(int, vol.In((3, 5, 10, 30, 60))),
             vol.Optional("tile"): vol.All(int, vol.Range(min=120, max=400)),
             vol.Optional("kind"): vol.In(("all", "image", "video", "audio")),
             vol.Optional("only_starred"): bool,
@@ -273,6 +364,32 @@ def ws_star(
         connection.send_error(msg["id"], "too_many", "Too many starred files")
     else:
         connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_progress",
+        vol.Required("media_id"): vol.All(MEDIA_ID, vol.Length(min=1)),
+        vol.Required("position"): vol.All(vol.Coerce(float), vol.Range(min=0)),
+        vol.Required("duration"): vol.All(
+            vol.Coerce(float), vol.Range(min=0, min_included=False)
+        ),
+        # As listed, to notice when another video takes the name
+        vol.Optional("mtime", default=None): vol.Any(None, vol.Coerce(float)),
+    }
+)
+@callback
+def ws_set_progress(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Remember how far the user has watched a video."""
+    users: UserData = hass.data[DATA_USERS]
+    user_id, media_id, mtime = connection.user.id, msg["media_id"], msg["mtime"]
+    users.set_progress(user_id, media_id, msg["position"], msg["duration"], mtime)
+    progress = users.progress(user_id, media_id, mtime)
+    connection.send_result(msg["id"], {"progress": progress})
 
 
 def _convert(hass: HomeAssistant, child: BrowseMedia) -> dict[str, Any]:
@@ -384,7 +501,7 @@ async def ws_delete(
 ) -> None:
     """Move a local media file, or a folder with its contents, to the trash."""
     trash: Trash = hass.data[DATA_TRASH]
-    await _async_delete(connection, msg, trash.async_delete)
+    await _async_delete(hass, connection, msg, trash.async_delete)
 
 
 @websocket_api.websocket_command(
@@ -402,10 +519,11 @@ async def ws_delete_forever(
     A command of its own, so that ws_delete never does this by itself.
     """
     trash: Trash = hass.data[DATA_TRASH]
-    await _async_delete(connection, msg, trash.async_delete_forever)
+    await _async_delete(hass, connection, msg, trash.async_delete_forever)
 
 
 async def _async_delete(
+    hass: HomeAssistant,
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
     delete: Callable[[str, bool], Awaitable[str | None]],
@@ -418,7 +536,10 @@ async def _async_delete(
         )
         return
     try:
-        trash_id = await delete(msg["media_id"], msg["folder"])
+        try:
+            trash_id = await delete(msg["media_id"], msg["folder"])
+        finally:  # Deleting a folder may stop halfway
+            hass.data[DATA_LATEST].clear()
     except (InvalidMediaId, NoSpace, ProtectedFolder, OSError) as err:
         _send_delete_error(connection, msg["id"], err)
     else:
@@ -460,6 +581,7 @@ async def ws_trash_restore(
     except (ParentTaken, OSError) as err:
         _send_delete_error(connection, msg["id"], err)
     else:
+        hass.data[DATA_LATEST].clear()
         connection.send_result(msg["id"], {"name": name})
 
 

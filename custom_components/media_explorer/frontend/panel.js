@@ -5,14 +5,20 @@ const ID_PREFIX = "media-source://";
 const LOCAL_PREFIX = "media-source://media_source";
 // Written by versions that had one setting for all folders; still the default
 const PREFS_KEY = "media-explorer-prefs";
-const DEFAULTS = { sort: "mtime", descending: true, view: "grid", tile: 200 };
+const DEFAULTS = { sort: "mtime", descending: true, view: "grid", tile: 200, interval: 5 };
 const FILTERS = { kind: "all", only_new: false, only_starred: false, recursive: false };
 const CRUMBS_KEY = "media-explorer-titles";
 const PAGE_SIZE = 150;
 const PARALLEL_THUMBNAILS = 6;
 const HOVER_DELAY = 350;
 const FEATURE_PLAY_MEDIA = 512;
+const FEATURE_ENQUEUE = 2097152;
+const QUEUE_LIMIT = 200;
+const INTERVALS = [3, 5, 10, 30, 60]; // Seconds, also in api.py
+const IDLE_TIME = 3000;
+const MIN_SLIDE_TIME = 1000;
 const TOAST_TIME = 10000;
+const PROGRESS_STEP = 10; // Seconds of video between saving the position
 
 // Material Design Icons (Apache 2.0)
 const ICONS = {
@@ -42,6 +48,8 @@ const ICONS = {
   chevronRight: "M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z",
   download: "M5,20H19V18H5M19,9H15V3H9V9H5L12,16L19,9Z",
   cast: "M1,10V12A9,9 0 0,1 10,21H12C12,14.92 7.07,10 1,10M1,14V16A5,5 0 0,1 6,21H8A7,7 0 0,0 1,14M1,18V21H4A3,3 0 0,0 1,18M21,3H3C1.89,3 1,3.89 1,5V8H3V5H21V19H14V21H21A2,2 0 0,0 23,19V5C23,3.89 22.1,3 21,3Z",
+  pause: "M14,19H18V5H14M6,19H10V5H6V19Z",
+  slideshow: "M4 6H2V20C2 21.1 2.9 22 4 22H18V20H4V6M20 4V16H8V4H20M20 2H8C6.9 2 6 2.9 6 4V16C6 17.1 6.9 18 8 18H20C21.1 18 22 17.1 22 16V4C22 2.9 21.1 2 20 2M12 14.5V5.5L18 10L12 14.5Z",
   play: "M8,5.14V19.14L19,12.14L8,5.14Z",
   fileTree: "M3,3H9V7H3V3M15,10H21V14H15V10M15,17H21V21H15V17M13,13H7V18H13V20H7L5,20V9H7V11H13V13Z",
   imageMultiple: "M22,16V4A2,2 0 0,0 20,2H8A2,2 0 0,0 6,4V16A2,2 0 0,0 8,18H20A2,2 0 0,0 22,16M11,12L13.03,14.71L16,11L20,16H8M2,6V20A2,2 0 0,0 4,22H18V20H4V6",
@@ -58,6 +66,8 @@ const STRINGS = {
     audio: "Audio",
     sort: "Sort by",
     mtime: "Date",
+    taken: "Date taken",
+    loadingTaken: "Reading when the photos were taken…",
     name: "Name",
     size: "Size",
     type: "Type",
@@ -75,9 +85,14 @@ const STRINGS = {
     star: "Star",
     starred: "Starred",
     onlyStarred: "Only starred files",
+    watched: "Watched",
+    partlyWatched: "Partly watched",
+    resumed: "Continued at {0}",
+    startOver: "Start over",
     noStarred: "There are no starred files here.",
     notSaved: "Could not save this: {0}",
-    folderGone: "“{0}” is no longer there.",
+    notFound: "“{0}” was not found. It may have been deleted, moved or renamed.",
+    refused: "“{0}” is not in your media folders.",
     jump: "Jump to date",
     noFilesOn: "No files on {0}. Showing the next day that has some.",
     new: "New",
@@ -99,6 +114,18 @@ const STRINGS = {
     playOn: "Play on…",
     playing: "Sent to {0}",
     playFailed: "Could not play: {0}",
+    slideshow: "Slideshow",
+    stopSlideshow: "Stop slideshow",
+    pause: "Pause",
+    continue: "Continue",
+    interval: "Time per picture",
+    seconds: "{0} s",
+    queueOn: "Play all on…",
+    queueing: "Sending {0} files to {1}…",
+    queued: "{0} files are playing on {1}.",
+    queuedOne: "“{0}” is playing on {1}.",
+    queuedPart: "Only {0} of {1} files were sent to {2}.",
+    queueLimit: "At most {0} files can be sent at once.",
     cannotShow: "Your browser cannot display this file.",
     select: "Select",
     selected: "{0} selected",
@@ -155,6 +182,8 @@ const STRINGS = {
     audio: "Audio",
     sort: "Sortieren nach",
     mtime: "Datum",
+    taken: "Aufnahmedatum",
+    loadingTaken: "Die Aufnahmedaten der Fotos werden gelesen…",
     name: "Name",
     size: "Größe",
     type: "Typ",
@@ -172,9 +201,14 @@ const STRINGS = {
     star: "Mit Stern markieren",
     starred: "Mit Stern",
     onlyStarred: "Nur Dateien mit Stern",
+    watched: "Angesehen",
+    partlyWatched: "Teilweise angesehen",
+    resumed: "Fortgesetzt bei {0}",
+    startOver: "Von vorn beginnen",
     noStarred: "Hier gibt es keine Dateien mit Stern.",
     notSaved: "Das konnte nicht gespeichert werden: {0}",
-    folderGone: "„{0}“ ist nicht mehr vorhanden.",
+    notFound: "„{0}“ wurde nicht gefunden. Vielleicht wurde es gelöscht, verschoben oder umbenannt.",
+    refused: "„{0}“ liegt nicht in deinen Medienordnern.",
     jump: "Zu Datum springen",
     noFilesOn: "Keine Dateien am {0}. Angezeigt wird der nächste Tag mit Dateien.",
     new: "Neu",
@@ -196,6 +230,18 @@ const STRINGS = {
     playOn: "Abspielen auf…",
     playing: "An {0} gesendet",
     playFailed: "Wiedergabe fehlgeschlagen: {0}",
+    slideshow: "Diashow",
+    stopSlideshow: "Diashow beenden",
+    pause: "Pause",
+    continue: "Fortsetzen",
+    interval: "Zeit pro Bild",
+    seconds: "{0} s",
+    queueOn: "Alle abspielen auf…",
+    queueing: "{0} Dateien werden an {1} gesendet…",
+    queued: "{0} Dateien werden auf {1} abgespielt.",
+    queuedOne: "„{0}“ wird auf {1} abgespielt.",
+    queuedPart: "Nur {0} von {1} Dateien wurden an {2} gesendet.",
+    queueLimit: "Es können höchstens {0} Dateien auf einmal gesendet werden.",
     cannotShow: "Dein Browser kann diese Datei nicht anzeigen.",
     select: "Auswählen",
     selected: "{0} ausgewählt",
@@ -281,6 +327,7 @@ nav svg { width: 18px; flex: none; opacity: .6; }
 .group [aria-pressed=true] { background: var(--primary-color); color: var(--text-primary-color, #fff); }
 .group :focus-visible { outline-offset: -2px; }
 .group svg { width: 20px; height: 20px; }
+.queue { height: 38px; max-width: 190px; padding: 0 8px; border: 1px solid var(--divider-color); border-radius: 8px; }
 select { background-color: var(--card-background-color); }
 select option { background: var(--card-background-color); color: var(--primary-text-color); }
 .jump { position: relative; align-items: center; }
@@ -314,6 +361,8 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; overscroll-behav
 .star svg { width: 18px; height: 18px; }
 .list .star { left: 2px; bottom: 2px; padding: 1px; }
 .list .star svg { width: 14px; height: 14px; }
+.thumb .progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(0,0,0,.6); }
+.progress span { display: block; height: 100%; background: var(--primary-color); }
 .pins { margin: 0 0 20px; }
 .pins h2 { margin: 0 0 8px; font-size: 15px; font-weight: 500; }
 .pins ul { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
@@ -398,6 +447,7 @@ dialog.trash::backdrop { background: rgba(0,0,0,.6); }
 .toast span { white-space: pre-line; max-height: 40vh; overflow-y: auto; overflow-wrap: anywhere; padding: 6px 8px 6px 0; }
 .toast button { flex: none; padding: 8px 12px; border-radius: 6px; color: #8ecbff; font-weight: 500; }
 .toast button:hover { background: rgba(255,255,255,.12); }
+.toast.resumed { top: 16px; bottom: auto; }
 dialog { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
   background: #000; color: #fff; overflow: hidden; }
 dialog[open] { display: flex; flex-direction: column; }
@@ -409,14 +459,24 @@ dialog::backdrop { background: #000; }
 .bar select { background: #222; border: 1px solid #555; border-radius: 8px; height: 36px; max-width: 160px; padding: 0 8px; }
 .bar select option { background: #222; color: #fff; }
 .stage { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; touch-action: pan-y pinch-zoom; }
-.stage > img, .stage > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.stage > audio { width: min(520px, 90%); }
+.stage:fullscreen { background: #000; }
+.media { position: absolute; inset: 0; display: grid; place-items: center; }
+.media > img, .media > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.media > audio { width: min(520px, 90%); }
 .stage p { padding: 24px; text-align: center; }
 .arrow { position: absolute; z-index: 1; top: calc(50% - 24px); width: 48px; height: 48px; background: rgba(0,0,0,.5); }
 .arrow:hover { background: rgba(80,80,80,.8); }
 .arrow.previous { left: 8px; } .arrow.next { right: 8px; }
 .status { position: absolute; z-index: 1; bottom: 70px; padding: 8px 14px; border-radius: 8px; background: rgba(0,0,0,.8); }
 .status:empty { display: none; }
+.show { position: absolute; z-index: 2; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex;
+  align-items: center; gap: 4px; padding: 4px; border-radius: 24px; background: rgba(0,0,0,.7); }
+.show select { height: 36px; padding: 0 6px; border: 0; border-radius: 8px; background: none; }
+.show select option { background: #222; color: #fff; }
+.sliding .toast.resumed { top: 76px; }
+.show, .arrow { transition: opacity .3s; }
+.idle { cursor: none; }
+.idle .show, .idle .arrow { opacity: 0; pointer-events: none; }
 @media (max-width: 640px) {
   .controls { padding: 8px; gap: 8px; }
   .search { max-width: none; flex-basis: 100%; }
@@ -427,6 +487,7 @@ dialog::backdrop { background: #000; }
   .list .text { display: block; min-width: 0; }
   .list .item .bytes { display: none; }
   .bar select { max-width: 110px; }
+  .bar .slides { display: none; } /* There is one above the folder too */
 }
 `;
 
@@ -563,10 +624,13 @@ class MediaExplorerPanel extends HTMLElement {
     this.visible = [];
     this.selecting = false;
     this.selected = new Set();
+    this.questions = [];
     this.request = 0;
     this.onPopState = () => {
       if (this.dialog?.open && !history.state?.mediaExplorerItem) this.hideViewer();
     };
+    // The last event that is certain when an app or tab is closed
+    this.onVisibility = () => document.hidden && this.saveProgress();
   }
 
   set hass(hass) {
@@ -592,6 +656,7 @@ class MediaExplorerPanel extends HTMLElement {
 
   connectedCallback() {
     window.addEventListener("popstate", this.onPopState);
+    document.addEventListener("visibilitychange", this.onVisibility);
     // Home Assistant keeps panels around: rebuild what disconnecting released
     if (this.content && this.loaded) this.render();
     // It was only out of sight for a while, not opened anew
@@ -600,8 +665,10 @@ class MediaExplorerPanel extends HTMLElement {
 
   disconnectedCallback() {
     window.removeEventListener("popstate", this.onPopState);
+    document.removeEventListener("visibilitychange", this.onVisibility);
     if (this.dialog?.open) this.hideViewer();
     if (this.trashDialog?.open) this.closeTrash();
+    this.dropQuestions();
     this.hideToast();
     this.opening = true;
     this.stopHover();
@@ -710,7 +777,7 @@ class MediaExplorerPanel extends HTMLElement {
       onchange: () => {
         const sort = this.sortSelect.value;
         // Newest and largest first, but names from A to Z
-        this.savePrefs({ sort, descending: sort === "mtime" || sort === "size" });
+        this.savePrefs({ sort, descending: ["mtime", "taken", "size"].includes(sort) });
       },
     });
     this.orderButton = el("button", {
@@ -748,6 +815,8 @@ class MediaExplorerPanel extends HTMLElement {
       },
     });
     this.recursiveLabel = el("label", { className: "check" }, this.recursiveInput, this.t("recursive"));
+    this.slideshowButton = iconButton("slideshow", this.t("slideshow"), () => this.openSlideshow(), "icon toggle");
+    this.queueSelect = el("select", { className: "queue", title: this.t("queueOn"), "aria-label": this.t("queueOn"), onchange: () => this.queueOn() });
     this.count = el("span", { className: "count", role: "status" });
     this.selectButton = iconButton("checkboxMultipleMarkedOutline", this.t("select"), () => this.setSelecting(!this.selecting), "icon toggle");
     this.trashButton = iconButton("deleteClock", this.t("trash"), () => this.openTrash(), "icon toggle");
@@ -782,6 +851,8 @@ class MediaExplorerPanel extends HTMLElement {
         el("div", { className: "group" }, this.gridButton, this.listButton),
         this.tileInput,
         this.recursiveLabel,
+        this.slideshowButton,
+        this.queueSelect,
         this.selectButton,
         this.trashButton,
         this.count,
@@ -806,7 +877,8 @@ class MediaExplorerPanel extends HTMLElement {
   savePrefs(change) {
     Object.assign(this.prefs, change);
     this.saveView(change);
-    this.render();
+    if (this.prefs.sort === "taken" && this.folder?.local && !this.folder.taken) this.load(this.currentId);
+    else this.render();
   }
 
   /** The ID to remember a folder by: a single media folder has two. */
@@ -849,17 +921,21 @@ class MediaExplorerPanel extends HTMLElement {
   }
 
   /** Opens the folder above one that is gone, until there is one. */
-  leaveMissing(id) {
+  leaveMissing(id, refused) {
     const above = this.trail(id).slice(0, -1).pop()?.id || "";
-    this.missing ??= this.trail(id).pop().title;
+    this.missing ??= this.t(refused ? "refused" : "notFound", this.trail(id).pop().title);
     const topmost = id.startsWith(`${LOCAL_PREFIX}/`) && !above;
-    this.navigate(topmost ? LOCAL_PREFIX : above, true);
+    this.navigate(topmost || refused ? LOCAL_PREFIX : above, true);
   }
 
   /** With quiet the shown items stay until the new ones are there. */
   async load(id, quiet = false) {
     const request = ++this.request;
+    const { linked } = this;
+    this.linked = undefined;
     if (id !== this.currentId) {
+      if (this.dialog.open) this.hideViewer(); // Opened from a notification, for example
+      this.dropQuestions(); // They are about the folder that was left
       this.currentId = id;
       this.filter = this.searchInput.value = "";
       this.dateInput.value = "";
@@ -868,22 +944,31 @@ class MediaExplorerPanel extends HTMLElement {
       this.pinButton.hidden = true;
       this.renderCrumbs();
     }
+    const taken = this.prefs.sort === "taken";
     if (!quiet) {
       if (this.trashDialog.open) this.closeTrash(); // The browser's back button
       this.loaded = false;
       this.setSelecting(false);
       this.count.textContent = "";
-      this.showMessage(this.t("loading"));
+      this.showMessage(this.t(taken ? "loadingTaken" : "loading"));
     }
     let folder;
     try {
-      folder = await this._hass.callWS({ type: "media_explorer/browse", media_id: id, recursive: this.prefs.recursive });
+      folder = await this._hass.callWS({ type: "media_explorer/browse", media_id: id, recursive: this.prefs.recursive, taken, file: linked });
+      folder.taken = taken;
     } catch (err) {
       if (request !== this.request) return;
+      if (err.code === "is_file") {
+        // A link to a file: open its folder, and then the file in the viewer
+        const [above, file] = this.trail(id).slice(-2);
+        this.linked = file.id;
+        this.navigate(above.id, true);
+        return;
+      }
       const isLocal = id === LOCAL_PREFIX || id.startsWith(`${LOCAL_PREFIX}/`);
       // Other sources do not tell if the folder is gone or just does not answer
       if (id && (isLocal ? ["not_found", "invalid_format"].includes(err.code) : this.reopening)) {
-        this.leaveMissing(id);
+        this.leaveMissing(id, err.code === "invalid_format");
         return;
       }
       this.loaded = false;
@@ -898,7 +983,9 @@ class MediaExplorerPanel extends HTMLElement {
       this.crumbs[id] = { parent: "", ...this.crumbs[id], title: folder.title || this.crumbs[id]?.title };
     }
     if (this.isConnected) this.render(quiet);
-    if (this.missing) this.showToast(this.t("folderGone", this.missing));
+    const file = linked && this.items.find((item) => item.id === linked);
+    if (file && this.isConnected) this.open(file);
+    if (this.missing) this.showToast(this.missing);
     this.missing = undefined;
     this.reopening = false;
     const [, ...trail] = this.trail(id);
@@ -909,7 +996,9 @@ class MediaExplorerPanel extends HTMLElement {
   }
 
   get sortOptions() {
-    return this.items.some((item) => item.mtime !== undefined) ? ["mtime", "name", "size", "type"] : ["source", "name"];
+    if (this.items.every((item) => item.mtime === undefined)) return ["source", "name"];
+    const photos = this.folder.taken || this.items.some((item) => item.type === "image");
+    return ["mtime", ...(photos ? ["taken"] : []), "name", "size", "type"];
   }
 
   /** The chosen sorting, or the source's own order where there are no dates. */
@@ -917,6 +1006,11 @@ class MediaExplorerPanel extends HTMLElement {
     const { sort, descending } = this.prefs;
     if (this.sortOptions.includes(sort)) return { sort, descending };
     return this.sortOptions[0] === "source" ? { sort: "source", descending: false } : { sort: "mtime", descending: true };
+  }
+
+  /** The date that files are sorted by and show: photos may know when they were taken. */
+  dateOf(item) {
+    return (this.sorting.sort === "taken" ? item.taken : undefined) ?? item.mtime;
   }
 
   /** Files without a date are never new, and folders only change. */
@@ -937,9 +1031,11 @@ class MediaExplorerPanel extends HTMLElement {
     if (sort === "source") return descending ? items.reverse() : items;
     const collator = new Intl.Collator(this.locale, { numeric: true, sensitivity: "base" });
     const byName = (a, b) => collator.compare(a.title, b.title);
+    const byDate = (a, b) => (this.dateOf(a) ?? 0) - (this.dateOf(b) ?? 0);
     const compare = {
       name: byName,
-      mtime: (a, b) => (a.mtime ?? 0) - (b.mtime ?? 0),
+      mtime: byDate,
+      taken: byDate,
       size: (a, b) => (a.size ?? 0) - (b.size ?? 0),
       type: (a, b) => collator.compare(a.mime || "", b.mime || ""),
     }[sort];
@@ -1025,6 +1121,9 @@ class MediaExplorerPanel extends HTMLElement {
     for (const id of this.selected) if (!visibleIds.has(id)) this.selected.delete(id);
     this.updateSelection();
     this.renderDateInput();
+    this.slideshowButton.hidden = this.visible.every((item) => item.type === "folder");
+    this.renderPlayers(this.queueSelect, this.t("queueOn"), FEATURE_PLAY_MEDIA | FEATURE_ENQUEUE);
+    this.queueSelect.hidden ||= !this.playable.length;
     const total = this.visible.length;
     this.count.textContent = total === 1 ? this.t("item") : this.t("items", total.toLocaleString(this.locale));
     if (!total) {
@@ -1168,7 +1267,6 @@ class MediaExplorerPanel extends HTMLElement {
   renderItem(item) {
     const isFolder = item.type === "folder";
     const thumb = el("div", { className: "thumb" }, icon({ folder: "folder", image: "image", video: "video", audio: "music" }[item.type] || "file"));
-    if (item.type === "video") thumb.append(el("span", { className: "badge" }, icon("play")));
     if (this.isNew(item)) thumb.append(el("span", { className: "new" }, this.t("new")));
     if (!isFolder) thumb.append(el("span", { className: "star", role: "img", "aria-label": this.t("starred") }, icon("star")));
     thumb.append(el("span", { className: "mark" }, icon("check")));
@@ -1191,17 +1289,30 @@ class MediaExplorerPanel extends HTMLElement {
         "div",
         { className: "text" },
         el("div", { className: "name" }, item.title),
-        el("div", { className: "meta date" }, this.formatDate(item.mtime)),
+        el("div", { className: "meta date" }, this.formatDate(this.dateOf(item))),
         el("div", { className: "meta bytes" }, this.formatSize(item.size)),
       ),
     );
     button.item = item;
     this.markSelected(button);
+    this.markProgress(button);
     if (item.type === "video" && this.folder.local) {
       button.addEventListener("pointerenter", (ev) => ev.pointerType === "mouse" && this.startHover(item, thumb));
       button.addEventListener("pointerleave", () => this.stopHover());
     }
     return button;
+  }
+
+  /** Shows on a video if it was watched, and how far. */
+  markProgress({ item, firstChild: thumb }) {
+    if (item.type !== "video") return;
+    for (const old of thumb.querySelectorAll(".badge, .progress")) old.remove();
+    const { watched, position, duration } = item.progress || {};
+    const label = (key) => ({ role: "img", title: this.t(key), "aria-label": this.t(key) });
+    thumb.append(el("span", { className: "badge", ...(watched ? label("watched") : {}) }, icon(watched ? "check" : "play")));
+    if (!position) return;
+    const bar = el("span", { style: `width:${(100 * position) / duration}%` });
+    thumb.append(el("span", { className: "progress", ...label("partlyWatched") }, bar));
   }
 
   // ----------------------------------------------------------------- Days
@@ -1220,22 +1331,26 @@ class MediaExplorerPanel extends HTMLElement {
   }
 
   get grouped() {
-    return this.sorting.sort === "mtime";
+    return ["mtime", "taken"].includes(this.sorting.sort);
   }
 
   /** The day as in 2026-12-31, or an empty text without a date. */
-  dayOf({ mtime }) {
-    if (mtime === undefined) return "";
+  dayOf(item) {
+    return this.dayAt(this.dateOf(item));
+  }
+
+  dayAt(seconds) {
+    if (seconds === undefined) return "";
     const options = { timeZone: this.timeZone, year: "numeric", month: "2-digit", day: "2-digit" };
     const parts = {};
-    for (const { type, value } of this.dateFormat("key", "en-u-ca-gregory-nu-latn", options).formatToParts(mtime * 1000)) parts[type] = value;
+    for (const { type, value } of this.dateFormat("key", "en-u-ca-gregory-nu-latn", options).formatToParts(seconds * 1000)) parts[type] = value;
     return `${parts.year.padStart(4, "0")}-${parts.month}-${parts.day}`;
   }
 
   formatDay(day) {
     if (!day) return this.t("noDate");
     const date = Date.parse(day);
-    const today = Date.parse(this.dayOf({ mtime: Date.now() / 1000 }));
+    const today = Date.parse(this.dayAt(Date.now() / 1000));
     const ago = Math.round((date - today) / 86400000);
     if (ago === 0 || ago === -1) {
       const text = new Intl.RelativeTimeFormat(this.locale, { numeric: "auto" }).format(ago, "day");
@@ -1274,6 +1389,13 @@ class MediaExplorerPanel extends HTMLElement {
     if (seconds === undefined) return "";
     const options = { timeZone: this.timeZone, dateStyle: "medium", timeStyle: "short" };
     return this.dateFormat("time", this.locale, options).format(seconds * 1000);
+  }
+
+  /** A position in a video, as in 1:02:03. */
+  formatPosition(seconds) {
+    const parts = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, Math.floor(seconds) % 60];
+    if (!parts[0]) parts.shift();
+    return parts.map((part, index) => (index ? String(part).padStart(2, "0") : part)).join(":");
   }
 
   formatSize(bytes) {
@@ -1340,32 +1462,62 @@ class MediaExplorerPanel extends HTMLElement {
   buildConfirm() {
     this.confirmTitle = el("h2", { id: "confirm-title" });
     this.confirmText = el("p");
-    this.confirmButton = el("button", { type: "button", className: "text-button danger", onclick: () => this.confirmDialog.close("yes") });
+    this.confirmButton = el("button", { type: "button", className: "text-button danger", onclick: (ev) => ev.detail < 2 && this.answer(true) });
     this.confirmDialog = el(
       "dialog",
-      { className: "confirm", "aria-labelledby": "confirm-title" },
+      {
+        className: "confirm",
+        "aria-labelledby": "confirm-title",
+        oncancel: (ev) => {
+          ev.preventDefault();
+          this.answer(false);
+        },
+        // Escape may close it without a cancelable event
+        onclose: () => !this.confirmDialog.open && this.answer(false),
+      },
       this.confirmTitle,
       this.confirmText,
       el(
         "div",
         {},
-        el("button", { type: "button", className: "text-button", onclick: () => this.confirmDialog.close("") }, this.t("cancel")),
+        el("button", { type: "button", className: "text-button", onclick: () => this.answer(false) }, this.t("cancel")),
         this.confirmButton,
       ),
     );
     this.shadowRoot.append(this.confirmDialog);
   }
 
+  /** Asks one question at a time; further ones wait for their turn. */
   confirm(title, text, action, danger = true) {
+    return new Promise((resolve) => {
+      this.questions.push({ title, text, action, danger, resolve });
+      if (this.questions.length === 1) this.ask();
+    });
+  }
+
+  /** Shows the first question that waits. */
+  ask() {
+    const [{ title, text, action, danger }] = this.questions;
     this.confirmButton.classList.toggle("danger", danger);
     this.confirmTitle.textContent = title;
     this.confirmText.textContent = text;
     this.confirmButton.textContent = action;
-    this.confirmDialog.returnValue = "";
     this.confirmDialog.showModal();
-    return new Promise((resolve) => {
-      this.confirmDialog.addEventListener("close", () => resolve(this.confirmDialog.returnValue === "yes"), { once: true });
-    });
+  }
+
+  /** Answers the question on screen, and no other. */
+  answer(yes) {
+    const question = this.questions.shift();
+    this.confirmDialog.close();
+    question?.resolve(yes);
+    if (this.questions.length) this.ask();
+  }
+
+  /** Cancels the question on screen and those that wait. */
+  dropQuestions() {
+    const dropped = this.questions.splice(0);
+    this.confirmDialog?.close();
+    for (const { resolve } of dropped) resolve(false);
   }
 
   /** With forever it asks about items that the trash has no space for. */
@@ -1474,6 +1626,7 @@ class MediaExplorerPanel extends HTMLElement {
   }
 
   async deleteShown() {
+    this.stopSlideshow();
     const item = this.playlist[this.index];
     const error = await this.deleteItems([item]);
     if (!this.dialog.open) return;
@@ -1593,7 +1746,7 @@ class MediaExplorerPanel extends HTMLElement {
   }
 
   closeTrash() {
-    if (this.confirmDialog.open) this.confirmDialog.close("");
+    this.dropQuestions();
     this.trashDialog.close();
   }
 
@@ -1716,10 +1869,11 @@ class MediaExplorerPanel extends HTMLElement {
       return;
     }
     this.playlist = this.visible.filter((other) => other.type !== "folder");
+    if (!this.playlist.includes(item)) this.playlist = [item]; // From a link, but filtered out
     // An own history entry lets the phone's back button close the viewer
     history.pushState({ mediaExplorerItem: true }, "");
     this.deleteButton.hidden = !this.canDelete;
-    this.renderPlayers();
+    this.renderPlayers(this.playerSelect, this.t("playOn"), FEATURE_PLAY_MEDIA);
     this.dialog.showModal();
     this.show(this.playlist.indexOf(item));
   }
@@ -1734,7 +1888,51 @@ class MediaExplorerPanel extends HTMLElement {
     this.previousButton = iconButton("chevronLeft", this.t("previous"), () => this.show(this.index - 1), "icon arrow previous");
     this.nextButton = iconButton("chevronRight", this.t("next"), () => this.show(this.index + 1), "icon arrow next");
     this.status = el("div", { className: "status", role: "status" });
-    this.stage = el("div", { className: "stage" });
+    this.resumedText = el("span");
+    this.resumedBar = el(
+      "div",
+      { className: "toast resumed", role: "status", hidden: true },
+      this.resumedText,
+      el("button", { type: "button", onclick: () => this.startOver() }, this.t("startOver")),
+    );
+    this.pauseButton = iconButton("pause", this.t("pause"), () => this.pauseSlideshow());
+    this.intervalSelect = el(
+      "select",
+      {
+        title: this.t("interval"),
+        "aria-label": this.t("interval"),
+        onchange: () => {
+          this.prefs.interval = Number(this.intervalSelect.value);
+          this.saveView({ interval: this.prefs.interval });
+          this.scheduleSlide();
+        },
+      },
+      ...INTERVALS.map((value) => el("option", { value }, this.t("seconds", value))),
+    );
+    this.slideshowBar = el(
+      "div",
+      { className: "show", role: "group", "aria-label": this.t("slideshow"), hidden: true },
+      this.pauseButton,
+      this.intervalSelect,
+      iconButton("close", this.t("stopSlideshow"), () => this.stopSlideshow()),
+    );
+    this.media = el("div", { className: "media" });
+    this.stage = el(
+      "div",
+      {
+        className: "stage",
+        onpointermove: () => this.wake(),
+        onpointerdown: () => this.wake(),
+        // The browser's own ways to leave full screen, such as Escape
+        onfullscreenchange: () => this.slideshow?.fullscreen && !this.shadowRoot.fullscreenElement && this.stopSlideshow(),
+      },
+      this.media,
+      this.previousButton,
+      this.nextButton,
+      this.slideshowBar,
+      this.resumedBar,
+      this.status,
+    );
     let touch;
     this.stage.addEventListener("touchstart", (ev) => {
       // Players need horizontal drags for seeking, zoomed pages for panning
@@ -1753,14 +1951,17 @@ class MediaExplorerPanel extends HTMLElement {
       {
         oncancel: (ev) => {
           ev.preventDefault();
-          this.closeViewer();
+          if (this.slideshow) this.stopSlideshow();
+          else this.closeViewer();
         },
         // Escape may close it without a cancelable event
         onclose: () => history.state?.mediaExplorerItem && this.closeViewer(),
         onkeydown: (ev) => {
+          this.wake();
           if (ev.target.closest("select, video, audio")) return;
           if (ev.key === "ArrowLeft") this.show(this.index - 1);
           else if (ev.key === "ArrowRight") this.show(this.index + 1);
+          else if (ev.key === " " && this.slideshow && !ev.target.closest("button, a")) this.pauseSlideshow();
           else return;
           ev.preventDefault();
         },
@@ -1771,6 +1972,7 @@ class MediaExplorerPanel extends HTMLElement {
         iconButton("close", this.t("close"), () => this.closeViewer()),
         el("div", { className: "text" }, this.viewerName, this.viewerMeta),
         this.playerSelect,
+        iconButton("slideshow", this.t("slideshow"), () => (this.slideshow ? this.stopSlideshow() : this.startSlideshow()), "icon slides"),
         this.starButton,
         this.downloadLink,
         this.deleteButton,
@@ -1787,15 +1989,83 @@ class MediaExplorerPanel extends HTMLElement {
 
   hideViewer() {
     this.showing = undefined;
-    if (this.confirmDialog.open) this.confirmDialog.close("");
+    this.stopSlideshow();
+    this.dropQuestions();
     this.stopMedia();
-    this.stage.replaceChildren();
+    this.media.replaceChildren();
     this.dialog.close();
     // An offered undo stays available
     if (this.toast.parentNode === this.dialog) this.shadowRoot.append(this.toast);
   }
 
+  /** Resumes a video in the viewer, and remembers how far it was watched. */
+  watch(item, player) {
+    const watching = (this.watching = { item, player, ready: false });
+    const save = () => this.watching === watching && this.saveProgress();
+    player.addEventListener(
+      "loadedmetadata",
+      () => {
+        if (this.watching !== watching) return;
+        const position = item.progress?.position;
+        if (position && position < player.duration) {
+          player.currentTime = position;
+          this.showResumed(position);
+        }
+        watching.saved = player.currentTime;
+        watching.ready = true;
+      },
+      { once: true },
+    );
+    player.addEventListener("timeupdate", () => Math.abs(player.currentTime - watching.saved) >= PROGRESS_STEP && save());
+    player.addEventListener("pause", save);
+    player.addEventListener("ended", save);
+  }
+
+  async saveProgress() {
+    const { item, player, ready, saved } = this.watching || {};
+    // Live streams have no end
+    if (!ready || player.currentTime === saved || !Number.isFinite(player.duration)) return;
+    const position = (this.watching.saved = player.currentTime);
+    const message = { type: "media_explorer/set_progress", media_id: item.id, position, duration: player.duration, mtime: item.mtime };
+    let progress;
+    try {
+      ({ progress } = await this._hass.callWS(message));
+    } catch {
+      return; // Tried again with the next position
+    }
+    // The list may have been loaded again since the viewer was opened
+    for (const other of [item, ...this.items]) if (other.id === item.id) other.progress = progress;
+    for (const button of this.list?.querySelectorAll(".item.video") || []) if (button.item.id === item.id) this.markProgress(button);
+  }
+
+  showResumed(position) {
+    this.hideResumed();
+    this.resumedText.textContent = this.t("resumed", this.formatPosition(position));
+    this.resumedBar.hidden = false;
+    const expire = () => {
+      if (this.resumedBar.matches(":hover, :focus-within")) this.resumedTimer = setTimeout(expire, 1000);
+      else this.hideResumed();
+    };
+    this.resumedTimer = setTimeout(expire, TOAST_TIME);
+  }
+
+  hideResumed() {
+    clearTimeout(this.resumedTimer);
+    this.resumedBar.hidden = true;
+  }
+
+  startOver() {
+    const { player } = this.watching;
+    this.hideResumed();
+    player.currentTime = 0;
+    player.focus();
+    player.play().catch(() => {}); // The player shows that it is paused
+  }
+
   stopMedia() {
+    this.saveProgress();
+    this.watching = undefined; // Before the events of stopping, which report position 0
+    this.hideResumed();
     for (const media of this.stage.querySelectorAll("video, audio")) {
       media.pause();
       media.removeAttribute("src");
@@ -1810,7 +2080,7 @@ class MediaExplorerPanel extends HTMLElement {
     const showing = (this.showing = {});
     this.stopMedia();
     this.viewerName.textContent = item.title;
-    this.viewerMeta.textContent = [`${index + 1} / ${this.playlist.length}`, this.formatDate(item.mtime), this.formatSize(item.size)]
+    this.viewerMeta.textContent = [`${index + 1} / ${this.playlist.length}`, this.formatDate(this.dateOf(item)), this.formatSize(item.size)]
       .filter(Boolean)
       .join(" · ");
     this.status.textContent = "";
@@ -1818,8 +2088,16 @@ class MediaExplorerPanel extends HTMLElement {
     this.previousButton.hidden = index === 0;
     this.nextButton.hidden = index === this.playlist.length - 1;
     this.downloadLink.hidden = true;
-    const place = (node) => this.stage.replaceChildren(node, this.previousButton, this.nextButton, this.status);
-    place(el("p", {}, this.t("loading")));
+    this.loadingSlide = true;
+    this.slideStart = performance.now();
+    clearTimeout(this.slideTimer);
+    const place = (node) => {
+      this.media.replaceChildren(node);
+      this.loadingSlide = false;
+      this.scheduleSlide();
+    };
+    // In a slideshow the last picture stays until the next one is there
+    if (!this.slideshow) this.media.replaceChildren(el("p", {}, this.t("loading")));
 
     let media;
     try {
@@ -1837,27 +2115,149 @@ class MediaExplorerPanel extends HTMLElement {
     const onerror = () => this.showing === showing && place(el("p", {}, this.t("cannotShow")));
     const mime = media.mime_type || "";
     if (mime.startsWith("image/") || mime.startsWith("multipart/")) {
-      place(el("img", { alt: item.title, src: media.url, onerror }));
+      const image = el("img", { alt: item.title, src: media.url, onerror });
+      // Camera streams never finish loading
+      if (this.slideshow && mime.startsWith("image/")) {
+        try {
+          await image.decode();
+        } catch {
+          // Shown as far as it goes; without any picture, onerror says so
+        }
+        if (this.showing !== showing) return;
+      }
+      place(image);
     } else {
       const tag = mime.startsWith("audio/") ? "audio" : "video";
-      const player = el(tag, { controls: true, autoplay: true, playsInline: true, src: media.url, onerror });
+      const player = el(tag, { controls: true, autoplay: !this.slideshow?.paused, playsInline: true, src: media.url, onerror });
+      if (tag === "video") this.watch(item, player);
       place(player);
+      player.addEventListener("ended", () => this.showing === showing && this.scheduleSlide());
+      if (this.slideshow && !this.slideshow.paused) this.playSlide(player);
     }
   }
 
-  renderPlayers() {
+  // ------------------------------------------------------------- Slideshow
+
+  /** Shows all files as they are sorted and filtered now. */
+  openSlideshow() {
+    const first = this.visible.find((item) => item.type !== "folder");
+    if (!first) return;
+    this.open(first);
+    this.startSlideshow();
+  }
+
+  startSlideshow() {
+    const slideshow = (this.slideshow = { paused: false });
+    this.intervalSelect.value = this.prefs.interval;
+    this.stage.classList.add("sliding");
+    this.slideshowBar.hidden = false;
+    this.renderPause();
+    this.pauseButton.focus();
+    // Phones without full screen for pages show it in the viewer
+    this.stage.requestFullscreen?.().then(
+      () => {
+        slideshow.fullscreen = true;
+        if (this.slideshow !== slideshow) this.leaveFullscreen();
+      },
+      () => {},
+    );
+    // Only available with HTTPS
+    navigator.wakeLock?.request("screen").then(
+      (lock) => {
+        slideshow.lock = lock;
+        if (this.slideshow !== slideshow) lock.release();
+      },
+      () => {},
+    );
+    const player = this.media.querySelector("video, audio");
+    if (player && !player.ended) this.playSlide(player);
+    this.scheduleSlide();
+  }
+
+  stopSlideshow() {
+    const { slideshow } = this;
+    if (!slideshow) return;
+    this.slideshow = undefined;
+    clearTimeout(this.slideTimer);
+    clearTimeout(this.idleTimer);
+    this.stage.classList.remove("sliding", "idle");
+    this.slideshowBar.hidden = true;
+    slideshow.lock?.release();
+    this.leaveFullscreen();
+  }
+
+  leaveFullscreen() {
+    if (this.shadowRoot.fullscreenElement === this.stage) document.exitFullscreen().catch(() => {});
+  }
+
+  pauseSlideshow() {
+    const { slideshow } = this;
+    slideshow.paused = !slideshow.paused;
+    const player = this.media.querySelector("video, audio");
+    if (slideshow.paused) player?.pause();
+    else if (player && !player.ended) this.playSlide(player);
+    this.renderPause();
+    this.scheduleSlide();
+  }
+
+  renderPause() {
+    const { paused } = this.slideshow;
+    const label = this.t(paused ? "continue" : "pause");
+    this.pauseButton.replaceChildren(icon(paused ? "play" : "pause"));
+    this.pauseButton.title = label;
+    this.pauseButton.setAttribute("aria-label", label);
+    this.wake();
+  }
+
+  /** Browsers may refuse to play sound without a click for each video. */
+  playSlide(player) {
+    player.play().catch((err) => {
+      if (err.name !== "NotAllowedError") return;
+      player.muted = true;
+      player.play().catch(() => {});
+    });
+  }
+
+  /** Moves on after the interval, or once a video or song is over. */
+  scheduleSlide() {
+    clearTimeout(this.slideTimer);
+    // While a file is loading, this is called again once it is there
+    if (!this.slideshow || this.slideshow.paused || this.loadingSlide) return;
+    const player = this.media.querySelector("video, audio");
+    if (player && !player.ended) return;
+    // Not at once after very short or damaged recordings, which would race through the folder
+    const rest = Math.max(0, MIN_SLIDE_TIME - (performance.now() - this.slideStart));
+    this.slideTimer = setTimeout(() => this.nextSlide(), player ? rest : this.prefs.interval * 1000);
+  }
+
+  /** After the last file it starts again. */
+  nextSlide() {
+    this.show((this.index + 1) % this.playlist.length);
+  }
+
+  /** Shows the buttons of the slideshow for a while. */
+  wake() {
+    clearTimeout(this.idleTimer);
+    this.stage.classList.remove("idle");
+    if (this.slideshow && !this.slideshow.paused) this.idleTimer = setTimeout(() => this.stage.classList.add("idle"), IDLE_TIME);
+  }
+
+  // --------------------------------------------------------- Media players
+
+  /** Fills a list with the players that have all these features. */
+  renderPlayers(select, label, features) {
     const players = Object.values(this._hass.states)
       .filter(
         (state) =>
           state.entity_id.startsWith("media_player.") &&
           state.state !== "unavailable" &&
-          (state.attributes.supported_features || 0) & FEATURE_PLAY_MEDIA,
+          ((state.attributes.supported_features || 0) & features) === features,
       )
       .map((state) => ({ id: state.entity_id, name: state.attributes.friendly_name || state.entity_id }))
       .sort((a, b) => a.name.localeCompare(b.name));
-    this.playerSelect.hidden = !players.length;
-    this.playerSelect.replaceChildren(
-      el("option", { value: "" }, this.t("playOn")),
+    select.hidden = !players.length;
+    select.replaceChildren(
+      el("option", { value: "" }, label),
       ...players.map(({ id, name }) => el("option", { value: id }, name)),
     );
   }
@@ -1883,6 +2283,54 @@ class MediaExplorerPanel extends HTMLElement {
       text = this.t("playFailed", err.message || err);
     }
     if (this.showing === showing) this.status.textContent = text;
+  }
+
+  /** Queues only make sense for what has a length. */
+  get playable() {
+    return this.visible.filter((item) => item.type === "video" || item.type === "audio");
+  }
+
+  /** Replaces what a player plays with the files, as sorted and filtered now. */
+  async queueOn() {
+    const entityId = this.queueSelect.value;
+    const name = this.queueSelect.selectedOptions[0].textContent;
+    this.queueSelect.value = "";
+    const items = this.playable;
+    if (!entityId || !items.length || this.queueing) return;
+    this.queueing = true;
+    this.queueSelect.disabled = true;
+    const number = (value) => value.toLocaleString(this.locale);
+    const sending = items.slice(0, QUEUE_LIMIT);
+    this.showToast(this.t("queueing", number(sending.length), name));
+    let queued = 0;
+    let failed = 0;
+    let error;
+    for (const item of sending) {
+      try {
+        await this._hass.callService(
+          "media_player",
+          "play_media",
+          { media_content_id: item.id, media_content_type: item.mime || item.type, enqueue: queued ? "add" : "replace" },
+          { entity_id: entityId },
+        );
+        queued++;
+      } catch (err) {
+        error = err.message || String(err);
+        // One bad file is skipped, but a player that takes none is given up
+        if (++failed >= 3 && !queued) break;
+      }
+    }
+    this.queueing = false;
+    this.queueSelect.disabled = false;
+    if (!this.isConnected) return;
+    const text = [];
+    if (!queued) text.push(this.t("playFailed", error));
+    else if (queued < items.length) {
+      text.push(this.t("queuedPart", number(queued), number(items.length), name));
+      if (sending.length < items.length) text.push(this.t("queueLimit", number(QUEUE_LIMIT)));
+      if (failed) text.push(this.t("playFailed", error));
+    } else text.push(queued === 1 ? this.t("queuedOne", items[0].title, name) : this.t("queued", number(queued), name));
+    this.showToast(text.join("\n"));
   }
 }
 

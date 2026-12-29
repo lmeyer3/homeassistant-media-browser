@@ -17,6 +17,10 @@ MAX_FOLDERS = 500
 # Favourites are never dropped silently, so there is an error instead
 MAX_PINS = 100
 MAX_STARS = 10000
+MAX_PROGRESS = 5000
+# Stopping this early is not worth resuming, and this late counts as watched
+RESUME_MIN_SECONDS = 3
+WATCHED_SHARE = 0.95
 
 
 class TooManyFavourites(Exception):
@@ -104,6 +108,45 @@ class UserData:
             if len(stars) >= MAX_STARS:
                 raise TooManyFavourites
             stars.append(media_id)
+        self._save()
+
+    @callback
+    def progress(
+        self, user_id: str, media_id: str, mtime: float | None
+    ) -> dict[str, Any] | None:
+        """Return how far the user has watched a video."""
+        entry = self._users.get(user_id, {}).get("progress", {}).get(media_id)
+        # Another video can have taken the name, such as the latest recording
+        if entry is None or entry["mtime"] != mtime:
+            return None
+        return {key: entry[key] for key in ("position", "duration", "watched")}
+
+    @callback
+    def set_progress(
+        self,
+        user_id: str,
+        media_id: str,
+        position: float,
+        duration: float,
+        mtime: float | None,
+    ) -> None:
+        """Remember where the user stopped a video, and if they saw the end."""
+        before = self.progress(user_id, media_id, mtime)
+        ended = position >= duration * WATCHED_SHARE
+        watched = ended or bool(before and before["watched"])
+        if ended or position < RESUME_MIN_SECONDS:
+            position = 0
+        videos = self._users.setdefault(user_id, {}).setdefault("progress", {})
+        videos.pop(media_id, None)
+        if position or watched:
+            videos[media_id] = {
+                "position": position,
+                "duration": duration,
+                "watched": watched,
+                "mtime": mtime,
+            }
+        while len(videos) > MAX_PROGRESS:
+            del videos[next(iter(videos))]
         self._save()
 
     @callback
