@@ -114,7 +114,7 @@ def test_remembers_settings_of_each_folder(run, root) -> None:
         for media_id, settings in (
             (root, {"sort": "name", "descending": False}),
             (sub, {"view": "list", "tile": 300}),
-            (sub, {"kind": "video", "only_new": True, "recursive": True}),
+            (sub, {"kind": "video", "only_starred": True, "recursive": True}),
             (sub, {"tile": 120}),
         ):
             await client.call(ws_set_folder, media_id=media_id, settings=settings)
@@ -125,7 +125,7 @@ def test_remembers_settings_of_each_folder(run, root) -> None:
                 "view": "list",
                 "tile": 120,
                 "kind": "video",
-                "only_new": True,
+                "only_starred": True,
                 "recursive": True,
             },
         }
@@ -148,7 +148,7 @@ def test_limits_remembered_folders(run, monkeypatch) -> None:
 
 @pytest.mark.parametrize(
     "settings",
-    [{"sort": "evil"}, {"tile": 10**9}, {"kind": 1}, {"other": 1}, {"view": None}],
+    [{"sort": "evil"}, {"tile": 10**9}, {"kind": 1}, {"only_new": True}, {"view": None}],
 )
 def test_rejects_unknown_settings(run, root, settings) -> None:
     """Only settings the panel knows are stored."""

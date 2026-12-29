@@ -211,7 +211,6 @@ def ws_set_last(
             vol.Optional("view"): vol.In(("grid", "list")),
             vol.Optional("tile"): vol.All(int, vol.Range(min=120, max=400)),
             vol.Optional("kind"): vol.In(("all", "image", "video", "audio")),
-            vol.Optional("only_new"): bool,
             vol.Optional("only_starred"): bool,
             vol.Optional("recursive"): bool,
         },

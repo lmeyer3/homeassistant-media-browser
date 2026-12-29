@@ -685,7 +685,9 @@ class MediaExplorerPanel extends HTMLElement {
         className: "text-button filter",
         title: this.t("onlyNew"),
         onclick: () => {
-          this.savePrefs({ only_new: !this.prefs.only_new });
+          // Not remembered: soon nothing is new, and the folder would look empty
+          this.prefs.only_new = !this.prefs.only_new;
+          this.render();
         },
       },
       this.t("new"),
@@ -832,7 +834,7 @@ class MediaExplorerPanel extends HTMLElement {
       const saved = folders[this.settingsId(above)] || {};
       for (const key of Object.keys(DEFAULTS)) this.prefs[key] = saved[key] ?? this.prefs[key];
     }
-    Object.assign(this.prefs, folders[this.settingsId(id)]);
+    Object.assign(this.prefs, folders[this.settingsId(id)], { only_new: false });
     this.tileInput.value = this.prefs.tile;
     this.style.setProperty("--tile", `${this.prefs.tile}px`);
     this.recursiveInput.checked = this.prefs.recursive;
