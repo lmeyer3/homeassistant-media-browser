@@ -9,10 +9,12 @@ const PAGE_SIZE = 150;
 const PARALLEL_THUMBNAILS = 6;
 const HOVER_DELAY = 350;
 const FEATURE_PLAY_MEDIA = 512;
+const TOAST_TIME = 10000;
 
 // Material Design Icons (Apache 2.0)
 const ICONS = {
   delete: "M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z",
+  deleteClock: "M19 3H14.5L13.5 2H8.5L7.5 3H3V5H19M4 7V19A2 2 0 0 0 6 21H11.09A7 7 0 0 1 18 9.07V7M16 11A5 5 0 1 0 21 16A5 5 0 0 0 16 11M16.5 16.25L18.36 17.36L17.61 18.6L15 17V13H16.5Z",
   checkboxMultipleMarkedOutline: "M20,16V10H22V16A2,2 0 0,1 20,18H8C6.89,18 6,17.1 6,16V4C6,2.89 6.89,2 8,2H16V4H8V16H20M10.91,7.08L14,10.17L20.59,3.58L22,5L14,13L9.5,8.5L10.91,7.08M16,20V22H4A2,2 0 0,1 2,20V7H4V20H16Z",
   check: "M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z",
   menu: "M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z",
@@ -21,6 +23,7 @@ const ICONS = {
   sortDescending: "M19 7H22L18 3L14 7H17V21H19M2 17H12V19H2M6 5V7H2V5M2 11H9V13H2V11Z",
   viewGrid: "M3,11H11V3H3M3,21H11V13H3M13,21H21V13H13M13,3V11H21V3",
   viewList: "M9,5V9H21V5M9,19H21V15H9M9,14H21V10H9M4,9H8V5H4M4,19H8V15H4M4,14H8V10H4V14Z",
+  restore: "M13,3A9,9 0 0,0 4,12H1L4.89,15.89L4.96,16.03L9,12H6A7,7 0 0,1 13,5A7,7 0 0,1 20,12A7,7 0 0,1 13,19C11.07,19 9.32,18.21 8.06,16.94L6.64,18.36C8.27,20 10.5,21 13,21A9,9 0 0,0 22,12A9,9 0 0,0 13,3Z",
   refresh: "M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z",
   folder: "M10,4H4C2.89,4 2,4.89 2,6V18A2,2 0 0,0 4,20H20A2,2 0 0,0 22,18V8C22,6.89 21.1,6 20,6H12L10,4Z",
   image: "M8.5,13.5L11,16.5L14.5,12L19,18H5M21,19V5C21,3.89 20.1,3 19,3H5A2,2 0 0,0 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19Z",
@@ -88,7 +91,25 @@ const STRINGS = {
     folderOther: "{0} of them are not shown in Media Explorer.",
     folderLink: "“{0}” is a link. Only the link is removed, not the files it points to.",
     protectedFolder: "it is, or contains, a media folder, a network share or another drive",
-    deleteHint: "This cannot be undone.",
+    deleteHint: "It can be restored from the trash for 30 days.",
+    deleted: "“{0}” was moved to the trash.",
+    deletedMany: "{0} items were moved to the trash.",
+    undo: "Undo",
+    trash: "Trash",
+    trashEmpty: "The trash is empty.",
+    trashHint: "Items are deleted for good after 30 days.",
+    trashDate: "Deleted {0}",
+    restore: "Restore",
+    restored: "“{0}” was restored.",
+    restoredMany: "{0} items were restored.",
+    restoreFailed: "Could not restore {0}: {1}",
+    nameTaken: "something with this name is there already",
+    trashGone: "it is no longer in the trash",
+    purge: "Delete forever",
+    purgeOne: "Delete “{0}” forever?",
+    purgeAll: "Empty trash",
+    purgeMany: "Delete {0} items forever?",
+    purgeHint: "This cannot be undone.",
     deleteFailed: "Could not delete {0}: {1}",
     deleteManyFailed: "Could not delete {0} items: {1}",
   },
@@ -142,7 +163,25 @@ const STRINGS = {
     folderOther: "{0} davon werden im Media Explorer nicht angezeigt.",
     folderLink: "„{0}“ ist eine Verknüpfung. Nur sie wird entfernt, nicht die Dateien, auf die sie verweist.",
     protectedFolder: "er ist oder enthält einen Medienordner, eine Netzwerkfreigabe oder ein anderes Laufwerk",
-    deleteHint: "Das kann nicht rückgängig gemacht werden.",
+    deleteHint: "Du kannst das 30 Tage lang im Papierkorb rückgängig machen.",
+    deleted: "„{0}“ wurde in den Papierkorb verschoben.",
+    deletedMany: "{0} Elemente wurden in den Papierkorb verschoben.",
+    undo: "Rückgängig",
+    trash: "Papierkorb",
+    trashEmpty: "Der Papierkorb ist leer.",
+    trashHint: "Nach 30 Tagen wird alles endgültig gelöscht.",
+    trashDate: "Gelöscht: {0}",
+    restore: "Wiederherstellen",
+    restored: "„{0}“ wurde wiederhergestellt.",
+    restoredMany: "{0} Elemente wurden wiederhergestellt.",
+    restoreFailed: "{0} konnte nicht wiederhergestellt werden: {1}",
+    nameTaken: "Dort gibt es schon etwas mit diesem Namen",
+    trashGone: "nicht mehr im Papierkorb",
+    purge: "Endgültig löschen",
+    purgeOne: "„{0}“ endgültig löschen?",
+    purgeAll: "Papierkorb leeren",
+    purgeMany: "{0} Elemente endgültig löschen?",
+    purgeHint: "Das kann nicht rückgängig gemacht werden.",
     deleteFailed: "{0} konnte nicht gelöscht werden: {1}",
     deleteManyFailed: "{0} Elemente konnten nicht gelöscht werden: {1}",
   },
@@ -150,7 +189,7 @@ const STRINGS = {
 
 const STYLE = `
 /* Home Assistant's wrapper has no height, but pads custom panels by the safe area */
-:host { display: flex; flex-direction: column; box-sizing: border-box;
+:host { position: relative; display: flex; flex-direction: column; box-sizing: border-box;
   height: calc(100dvh - var(--safe-area-inset-top, 0px) - var(--safe-area-inset-bottom, 0px));
   background: var(--primary-background-color); color: var(--primary-text-color);
   font-family: var(--ha-font-family-body, Roboto, sans-serif); --tile: 200px; }
@@ -250,6 +289,23 @@ dialog.confirm::backdrop { background: rgba(0,0,0,.6); }
 .confirm h2 { margin: 0 0 8px; font-size: 18px; font-weight: 500; overflow-wrap: anywhere; }
 .confirm p { margin: 0 0 20px; white-space: pre-line; color: var(--secondary-text-color); }
 .confirm div { display: flex; justify-content: flex-end; gap: 8px; }
+dialog.trash { width: min(640px, calc(100vw - 32px)); height: fit-content; max-height: calc(100dvh - 32px); margin: auto;
+  border-radius: 16px; background: var(--card-background-color); color: var(--primary-text-color); }
+dialog.trash::backdrop { background: rgba(0,0,0,.6); }
+.trash header { background: none; color: inherit; border: 0; padding: 8px 8px 0 24px; }
+.trash h2 { flex: 1; margin: 0; font-size: 18px; font-weight: 500; }
+.trash .note { margin: 0; padding: 0 24px 12px; }
+.trash ul { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 0 12px 0 24px; }
+.trash li { display: flex; align-items: center; gap: 12px; padding: 6px 0; border-top: 1px solid var(--divider-color); }
+.trash li > svg { flex: none; color: var(--secondary-text-color); }
+.trash li > div { flex: 1; min-width: 0; }
+.trash footer { flex: none; padding: 12px 24px 20px; text-align: right; border-top: 1px solid var(--divider-color); }
+.toast { position: absolute; z-index: 2; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; align-items: center;
+  gap: 8px; width: max-content; max-width: min(560px, calc(100% - 32px)); padding: 8px 8px 8px 16px; border-radius: 8px;
+  background: #323232; color: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.4); }
+.toast span { white-space: pre-line; max-height: 40vh; overflow-y: auto; overflow-wrap: anywhere; padding: 6px 8px 6px 0; }
+.toast button { flex: none; padding: 8px 12px; border-radius: 6px; color: #8ecbff; font-weight: 500; }
+.toast button:hover { background: rgba(255,255,255,.12); }
 dialog { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
   background: #000; color: #fff; overflow: hidden; }
 dialog[open] { display: flex; flex-direction: column; }
@@ -457,6 +513,8 @@ class MediaExplorerPanel extends HTMLElement {
   disconnectedCallback() {
     window.removeEventListener("popstate", this.onPopState);
     if (this.dialog?.open) this.hideViewer();
+    if (this.trashDialog?.open) this.closeTrash();
+    this.hideToast();
     this.stopHover();
     this.loader?.clear();
     this.more?.disconnect();
@@ -553,6 +611,7 @@ class MediaExplorerPanel extends HTMLElement {
     this.recursiveLabel = el("label", { className: "check" }, this.recursiveInput, this.t("recursive"));
     this.count = el("span", { className: "count", role: "status" });
     this.selectButton = iconButton("checkboxMultipleMarkedOutline", this.t("select"), () => this.setSelecting(!this.selecting), "icon toggle");
+    this.trashButton = iconButton("deleteClock", this.t("trash"), () => this.openTrash(), "icon toggle");
     this.selectionLabel = el("span", { className: "label", role: "status" });
     this.deleteSelectedButton = el(
       "button",
@@ -582,18 +641,23 @@ class MediaExplorerPanel extends HTMLElement {
         this.tileInput,
         this.recursiveLabel,
         this.selectButton,
+        this.trashButton,
         this.count,
       ),
       this.selectionBar,
       this.content,
     );
     this.buildViewer();
+    this.buildTrash();
     this.buildConfirm();
+    this.toast = el("div", { className: "toast", role: "status", hidden: true });
+    this.shadowRoot.append(this.toast);
     this.updateMenu();
   }
 
   updateMenu() {
     if (!this.menuButton) return;
+    this.trashButton.hidden = !this._hass?.user?.is_admin;
     this.menuButton.hidden = !this._narrow && this._hass?.dockedSidebar !== "always_hidden";
   }
 
@@ -610,7 +674,8 @@ class MediaExplorerPanel extends HTMLElement {
     window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
   }
 
-  async load(id) {
+  /** With quiet the shown items stay until the new ones are there. */
+  async load(id, quiet = false) {
     const request = ++this.request;
     if (id !== this.currentId) {
       this.currentId = id;
@@ -620,15 +685,20 @@ class MediaExplorerPanel extends HTMLElement {
       this.folder = undefined;
       this.renderCrumbs();
     }
-    this.loaded = false;
-    this.setSelecting(false);
-    this.count.textContent = "";
-    this.showMessage(this.t("loading"));
+    if (!quiet) {
+      if (this.trashDialog.open) this.closeTrash(); // The browser's back button
+      this.loaded = false;
+      this.setSelecting(false);
+      this.count.textContent = "";
+      this.showMessage(this.t("loading"));
+    }
     let folder;
     try {
       folder = await this._hass.callWS({ type: "media_explorer/browse", media_id: id, recursive: this.recursive });
     } catch (err) {
-      if (request === this.request) this.showMessage(this.t("error", err.message || err.code || err));
+      if (request !== this.request) return;
+      this.loaded = false;
+      this.showMessage(this.t("error", err.message || err.code || err));
       return;
     }
     if (request !== this.request) return;
@@ -638,7 +708,7 @@ class MediaExplorerPanel extends HTMLElement {
     if (id && !folder.local) {
       this.crumbs[id] = { parent: "", ...this.crumbs[id], title: folder.title || this.crumbs[id]?.title };
     }
-    if (this.isConnected) this.render();
+    if (this.isConnected) this.render(quiet);
   }
 
   get sortOptions() {
@@ -885,6 +955,7 @@ class MediaExplorerPanel extends HTMLElement {
   buildConfirm() {
     this.confirmTitle = el("h2", { id: "confirm-title" });
     this.confirmText = el("p");
+    this.confirmButton = el("button", { type: "button", className: "text-button danger", onclick: () => this.confirmDialog.close("yes") });
     this.confirmDialog = el(
       "dialog",
       { className: "confirm", "aria-labelledby": "confirm-title" },
@@ -894,17 +965,30 @@ class MediaExplorerPanel extends HTMLElement {
         "div",
         {},
         el("button", { type: "button", className: "text-button", onclick: () => this.confirmDialog.close("") }, this.t("cancel")),
-        el("button", { type: "button", className: "text-button danger", onclick: () => this.confirmDialog.close("yes") }, this.t("delete")),
+        this.confirmButton,
       ),
     );
     this.shadowRoot.append(this.confirmDialog);
   }
 
+  confirm(title, text, action) {
+    this.confirmTitle.textContent = title;
+    this.confirmText.textContent = text;
+    this.confirmButton.textContent = action;
+    this.confirmDialog.returnValue = "";
+    this.confirmDialog.showModal();
+    return new Promise((resolve) => {
+      this.confirmDialog.addEventListener("close", () => resolve(this.confirmDialog.returnValue === "yes"), { once: true });
+    });
+  }
+
   confirmDelete(items, folders) {
     const number = (value) => value.toLocaleString(this.locale);
     const [first] = items;
-    if (items.length === 1) this.confirmTitle.textContent = this.t(first.type === "folder" ? "deleteFolder" : "deleteOne", first.title);
-    else this.confirmTitle.textContent = this.t(folders.length ? "deleteMixed" : "deleteMany", number(items.length));
+    const title =
+      items.length === 1
+        ? this.t(first.type === "folder" ? "deleteFolder" : "deleteOne", first.title)
+        : this.t(folders.length ? "deleteMixed" : "deleteMany", number(items.length));
     const text = [];
     const files = folders.reduce((sum, { info }) => sum + info.files, 0);
     const other = folders.reduce((sum, { info }) => sum + info.other, 0);
@@ -913,12 +997,7 @@ class MediaExplorerPanel extends HTMLElement {
     if (other) text.push(this.t("folderOther", number(other)));
     for (const { item, info } of folders) if (info.is_link) text.push(this.t("folderLink", item.title));
     text.push(this.t("deleteHint"));
-    this.confirmText.textContent = text.join("\n");
-    this.confirmDialog.returnValue = "";
-    this.confirmDialog.showModal();
-    return new Promise((resolve) => {
-      this.confirmDialog.addEventListener("close", () => resolve(this.confirmDialog.returnValue === "yes"), { once: true });
-    });
+    return this.confirm(title, text.join("\n"), this.t("delete"));
   }
 
   /** Asks, deletes, and returns an error text if something is left over. */
@@ -949,10 +1028,12 @@ class MediaExplorerPanel extends HTMLElement {
     if (!confirmed) return undefined;
     const gone = new Set();
     const failed = [];
+    const trashed = [];
     for (const item of items) {
       try {
-        await this._hass.callWS({ type: "media_explorer/delete", media_id: item.id, folder: item.type === "folder" });
+        const { trash_id: id } = await this._hass.callWS({ type: "media_explorer/delete", media_id: item.id, folder: item.type === "folder" });
         gone.add(item.id);
+        trashed.push({ id, title: item.title, mediaId: item.id });
       } catch (err) {
         if (err.code === "not_found") gone.add(item.id); // Someone else was faster
         else failed.push({ item, message: this.deleteError(err) });
@@ -960,7 +1041,16 @@ class MediaExplorerPanel extends HTMLElement {
     }
     this.deleting = false;
     this.items = this.items.filter((item) => !gone.has(item.id));
-    if (this.isConnected) this.render(true);
+    if (this.isConnected) {
+      this.render(true);
+      if (trashed.length) {
+        const text =
+          trashed.length === 1
+            ? this.t("deleted", trashed[0].title)
+            : this.t("deletedMany", trashed.length.toLocaleString(this.locale));
+        this.showToast(text, this.t("undo"), () => this.undoDelete(trashed));
+      }
+    }
     if (!failed.length) return undefined;
     const [{ item, message }] = failed;
     return failed.length === 1
@@ -969,7 +1059,8 @@ class MediaExplorerPanel extends HTMLElement {
   }
 
   deleteError(err) {
-    return err.code === "protected_folder" ? this.t("protectedFolder") : err.message || err.code || String(err);
+    const key = { protected_folder: "protectedFolder", already_exists: "nameTaken" }[err.code];
+    return key ? this.t(key) : err.message || err.code || String(err);
   }
 
   async deleteSelected() {
@@ -989,10 +1080,177 @@ class MediaExplorerPanel extends HTMLElement {
       this.status.textContent = error;
       return;
     }
-    if (this.items.includes(item)) return; // Cancelled
+    if (this.items.some((other) => other.id === item.id)) return; // Cancelled
     this.playlist = this.playlist.filter((other) => other !== item);
     if (this.playlist.length) this.show(Math.min(this.index, this.playlist.length - 1));
     else this.closeViewer();
+  }
+
+  // ------------------------------------------------------- Trash and undo
+
+  showToast(text, action, onaction) {
+    this.hideToast();
+    // Everything outside an open modal dialog is covered and cannot be clicked
+    const top = [this.trashDialog, this.dialog].find((dialog) => dialog.open);
+    (top || this.shadowRoot).append(this.toast);
+    this.toast.replaceChildren(el("span", {}, text));
+    if (action) {
+      const run = () => {
+        this.hideToast();
+        onaction();
+      };
+      this.toast.append(el("button", { type: "button", onclick: run }, action));
+    }
+    this.toast.hidden = false;
+    const expire = () => {
+      // Do not take the button away from under someone's finger or focus
+      if (this.toast.matches(":hover, :focus-within")) this.toastTimer = setTimeout(expire, 1000);
+      else this.hideToast();
+    };
+    this.toastTimer = setTimeout(expire, TOAST_TIME);
+  }
+
+  hideToast() {
+    clearTimeout(this.toastTimer);
+    if (this.toast) this.toast.hidden = true;
+  }
+
+  async undoDelete(trashed) {
+    await this.restoreItems(trashed);
+    if (!this.dialog.open) return;
+    // Back to the file that was deleted from the viewer
+    const restored = this.visible.find((item) => item.id === trashed[0].mediaId);
+    if (!restored) return;
+    this.playlist = this.visible.filter((item) => item.type !== "folder");
+    this.show(this.playlist.indexOf(restored));
+  }
+
+  /** Puts items back where they were, and says how that went. */
+  async restoreItems(items) {
+    const failed = [];
+    for (const item of items) {
+      try {
+        await this._hass.callWS({ type: "media_explorer/trash/restore", trash_id: item.id });
+      } catch (err) {
+        failed.push(this.t("restoreFailed", item.title, err.code === "not_found" ? this.t("trashGone") : this.deleteError(err)));
+      }
+    }
+    if (this.isConnected && failed.length < items.length) await this.load(this.currentId, this.loaded);
+    if (!this.isConnected) return;
+    if (failed.length) this.showToast(failed.join("\n"));
+    else if (items.length === 1) this.showToast(this.t("restored", items[0].title));
+    else this.showToast(this.t("restoredMany", items.length.toLocaleString(this.locale)));
+  }
+
+  buildTrash() {
+    this.trashList = el("ul");
+    this.trashNote = el("p", { className: "note", role: "status" });
+    this.emptyTrashButton = el(
+      "button",
+      { type: "button", className: "text-button danger", onclick: () => this.purge(this.trashItems) },
+      this.t("purgeAll"),
+    );
+    this.trashFooter = el("footer", {}, this.emptyTrashButton);
+    this.trashDialog = el(
+      "dialog",
+      { className: "trash", "aria-labelledby": "trash-title", onclose: () => this.hideToast() },
+      el(
+        "header",
+        {},
+        el("h2", { id: "trash-title" }, this.t("trash")),
+        iconButton("close", this.t("close"), () => this.trashDialog.close()),
+      ),
+      this.trashNote,
+      this.trashList,
+      this.trashFooter,
+    );
+    this.shadowRoot.append(this.trashDialog);
+  }
+
+  async openTrash() {
+    this.hideToast();
+    this.trashItems = [];
+    this.trashList.replaceChildren();
+    this.trashFooter.hidden = true;
+    this.trashNote.textContent = this.t("loading");
+    this.trashDialog.showModal();
+    await this.loadTrash();
+  }
+
+  closeTrash() {
+    if (this.confirmDialog.open) this.confirmDialog.close("");
+    this.trashDialog.close();
+  }
+
+  async loadTrash() {
+    try {
+      this.trashItems = (await this._hass.callWS({ type: "media_explorer/trash/list" })).items;
+    } catch (err) {
+      this.trashNote.textContent = err.message || err.code || String(err);
+      return;
+    }
+    this.trashNote.textContent = this.t(this.trashItems.length ? "trashHint" : "trashEmpty");
+    this.trashFooter.hidden = !this.trashItems.length;
+    this.trashList.replaceChildren(
+      ...this.trashItems.map((item) =>
+        el(
+          "li",
+          {},
+          icon({ folder: "folder", image: "image", video: "video", audio: "music" }[item.type] || "file"),
+          el(
+            "div",
+            {},
+            el("div", { className: "name", title: item.title }, item.title),
+            el("div", { className: "meta", title: item.folder }, item.folder),
+            el("div", { className: "meta" }, [this.t("trashDate", this.formatDate(item.deleted)), this.formatSize(item.size)].filter(Boolean).join(" · ")),
+          ),
+          iconButton("restore", `${this.t("restore")}: ${item.title}`, () => this.restoreFromTrash(item)),
+          iconButton("delete", `${this.t("purge")}: ${item.title}`, () => this.purge([item])),
+        ),
+      ),
+    );
+  }
+
+  async restoreFromTrash(item) {
+    if (this.changingTrash) return;
+    this.changingTrash = true;
+    try {
+      await this.restoreItems([item]);
+      await this.refreshTrash(item);
+    } finally {
+      this.changingTrash = false;
+    }
+  }
+
+  async purge(items) {
+    if (this.changingTrash) return;
+    this.changingTrash = true;
+    try {
+      const title =
+        items.length === 1 ? this.t("purgeOne", items[0].title) : this.t("purgeMany", items.length.toLocaleString(this.locale));
+      if (!(await this.confirm(title, this.t("purgeHint"), this.t("purge")))) return;
+      const failed = [];
+      for (const item of items) {
+        try {
+          await this._hass.callWS({ type: "media_explorer/trash/delete", trash_id: item.id });
+        } catch (err) {
+          if (err.code !== "not_found") failed.push(this.t("deleteFailed", item.title, this.deleteError(err)));
+        }
+      }
+      await this.refreshTrash(items[0]);
+      if (failed.length && this.isConnected) this.showToast(failed.join("\n"));
+    } finally {
+      this.changingTrash = false;
+    }
+  }
+
+  /** Keeps the keyboard focus near the item that is gone. */
+  async refreshTrash(item) {
+    const index = this.trashItems.indexOf(item);
+    await this.loadTrash();
+    const rows = this.trashList.children;
+    const next = rows[Math.min(index, rows.length - 1)] || this.trashDialog;
+    next.querySelector("button").focus();
   }
 
   // --------------------------------------------------------- Hover preview
@@ -1116,6 +1374,8 @@ class MediaExplorerPanel extends HTMLElement {
     this.stopMedia();
     this.stage.replaceChildren();
     this.dialog.close();
+    // An offered undo stays available
+    if (this.toast.parentNode === this.dialog) this.shadowRoot.append(this.toast);
   }
 
   stopMedia() {

@@ -15,11 +15,10 @@ from homeassistant.components.media_player import BrowseError, BrowseMedia
 from homeassistant.components.media_source import async_browse_media
 from homeassistant.core import HomeAssistant, callback
 
-from .const import DATA_CACHE, DOMAIN, LOCAL_PREFIX
+from .const import DATA_TRASH, DOMAIN, LOCAL_PREFIX
 from .library import (
     InvalidMediaId,
     ProtectedFolder,
-    inspect_folder,
     is_local,
     list_folder,
     list_recursive,
@@ -27,6 +26,7 @@ from .library import (
     parse_id,
 )
 from .thumbnails import ThumbnailCache
+from .trash import Trash
 
 URL_EXPIRY = timedelta(hours=24)
 CLASS_TO_TYPE = {"image": "image", "video": "video", "movie": "video", "music": "audio"}
@@ -163,22 +163,19 @@ async def ws_resolve(
     connection.send_result(msg["id"], {"url": url, "mime_type": kind[1]})
 
 
-def _protected_paths(hass: HomeAssistant) -> list[str]:
-    """Return paths that must survive deleting a folder."""
-    return [hass.config.config_dir, *hass.config.media_dirs.values()]
-
-
 @callback
 def _send_delete_error(
     connection: websocket_api.ActiveConnection, msg_id: int, err: Exception
 ) -> None:
-    """Report why something cannot be deleted."""
+    """Report why something cannot be deleted or restored."""
     if isinstance(err, InvalidMediaId):
         code, text = websocket_api.ERR_INVALID_FORMAT, str(err)
     elif isinstance(err, ProtectedFolder):
         code, text = "protected_folder", "This folder is protected"
     elif isinstance(err, (FileNotFoundError, NotADirectoryError)):
         code, text = websocket_api.ERR_NOT_FOUND, "File or folder does not exist"
+    elif isinstance(err, FileExistsError):
+        code, text = "already_exists", "The name is taken"
     else:
         code, text = "delete_failed", getattr(err, "strerror", None) or str(err)
     connection.send_error(msg_id, code, text)
@@ -195,11 +192,9 @@ async def ws_folder_info(
     msg: dict[str, Any],
 ) -> None:
     """Tell what deleting a local folder would remove."""
+    trash: Trash = hass.data[DATA_TRASH]
     try:
-        path = _folder_path(hass, msg["media_id"])
-        contents = await hass.async_add_executor_job(
-            inspect_folder, path, _protected_paths(hass)
-        )
+        contents = await trash.async_inspect(msg["media_id"])
     except (InvalidMediaId, ProtectedFolder, OSError) as err:
         _send_delete_error(connection, msg["id"], err)
         return
@@ -211,13 +206,6 @@ async def ws_folder_info(
             "other": contents.other,
         },
     )
-
-
-def _folder_path(hass: HomeAssistant, media_id: str) -> Path:
-    dir_id, location = parse_id(hass.config.media_dirs, media_id)
-    if not location.strip("/"):
-        raise ProtectedFolder
-    return Path(hass.config.media_dirs[dir_id], location)
 
 
 @websocket_api.websocket_command(
@@ -235,27 +223,71 @@ async def ws_delete(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Permanently delete a local media file, or a folder with its contents."""
-    cache: ThumbnailCache = hass.data[DATA_CACHE]
+    """Move a local media file, or a folder with its contents, to the trash."""
+    trash: Trash = hass.data[DATA_TRASH]
     try:
-        if msg["folder"]:
-            path = _folder_path(hass, msg["media_id"])
-            await hass.async_add_executor_job(
-                cache.delete_folder, path, _protected_paths(hass)
+        # Media folders may hold other files, which the panel never shows
+        name = msg["media_id"].rpartition("/")[2]
+        if not msg["folder"] and media_type(name) is None:
+            connection.send_error(
+                msg["id"], websocket_api.ERR_NOT_SUPPORTED, "Not a media file"
             )
-        else:
-            media_dirs = hass.config.media_dirs
-            dir_id, location = parse_id(media_dirs, msg["media_id"])
-            # Media folders may hold other files, which the panel never shows
-            if media_type(location) is None:
-                connection.send_error(
-                    msg["id"], websocket_api.ERR_NOT_SUPPORTED, "Not a media file"
-                )
-                return
-            await hass.async_add_executor_job(
-                cache.delete_media, Path(media_dirs[dir_id], location)
-            )
+            return
+        trash_id = await trash.async_delete(msg["media_id"], msg["folder"])
     except (InvalidMediaId, ProtectedFolder, OSError) as err:
+        _send_delete_error(connection, msg["id"], err)
+    else:
+        connection.send_result(msg["id"], {"trash_id": trash_id})
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/trash/list"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_trash_list(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """List what is in the trash."""
+    trash: Trash = hass.data[DATA_TRASH]
+    connection.send_result(msg["id"], {"items": await trash.async_list()})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/trash/restore", vol.Required("trash_id"): str}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_trash_restore(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Put a deleted file or folder back where it was."""
+    trash: Trash = hass.data[DATA_TRASH]
+    try:
+        await trash.async_restore(msg["trash_id"])
+    except OSError as err:
+        _send_delete_error(connection, msg["id"], err)
+    else:
+        connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/trash/delete", vol.Required("trash_id"): str}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_trash_delete(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Delete something in the trash for good."""
+    trash: Trash = hass.data[DATA_TRASH]
+    try:
+        await trash.async_purge(msg["trash_id"])
+    except (ProtectedFolder, OSError) as err:
         _send_delete_error(connection, msg["id"], err)
     else:
         connection.send_result(msg["id"])

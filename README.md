@@ -6,7 +6,7 @@ A media browser for your Home Assistant sidebar with the things the built-in one
 - **Thumbnails** for images and videos, created on demand and cached
 - **Video previews**: hover over a video to play it muted in place
 - **Full-screen viewer** with arrow keys and swiping, download, and "Play on…" for your media players
-- **Delete** single files from the viewer, or select many files and folders at once (administrators only)
+- **Delete** single files from the viewer, or select many files and folders at once, with undo and a trash (administrators only)
 - **Filters** by name and by images, videos or audio
 - **Include subfolders** to see everything below a folder at once, for example all camera snapshots by date
 - Grid with adjustable thumbnail size, or a list
@@ -43,7 +43,9 @@ homeassistant:
 - "Include subfolders" shows at most the 5,000 newest files.
 - Whether a video plays depends on your browser. H.265 recordings, for example, often do not, but still get a thumbnail.
 - Thumbnails are stored in `config/.cache/media_explorer`, up to about 500 MB. The limit is applied when Home Assistant starts. You can delete the folder at any time.
-- Deleting is permanent: there is no trash. A folder is deleted with everything in it, including files Media Explorer does not show; the confirmation says how many. Media folders themselves, mounted drives and network shares cannot be deleted. Home Assistant needs write access to the media folder.
+- Deleting moves files and folders to a trash, from which administrators can restore them. After 30 days they are deleted for good; this is checked when Home Assistant starts and once a day. A folder goes with everything in it, including files Media Explorer does not show; the confirmation says how many. Restoring never overwrites: if the name is taken by now, the item stays in the trash.
+- The trash is a hidden folder named `.media_explorer_trash` in the media folder, or in the topmost folder of a drive mounted below it, so files never move between drives. Deleted files keep using disk space until they leave the trash.
+- Media folders themselves, mounted drives and network shares cannot be deleted. Home Assistant needs write access to the media folder.
 - Like the built-in media browser, every logged-in user can see all media.
 
 ## Tests

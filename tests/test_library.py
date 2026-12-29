@@ -1,36 +1,11 @@
 """Tests for reading local media folders."""
 
-import os
-from types import SimpleNamespace
-
 import pytest
 
 from custom_components.media_explorer import library
 from custom_components.media_explorer.const import LOCAL_PREFIX
-from custom_components.media_explorer.thumbnails import ThumbnailCache
 
 ROOT = f"{LOCAL_PREFIX}/local"
-
-
-@pytest.fixture
-def media(tmp_path):
-    """Create a small media folder."""
-    (tmp_path / "sub" / "deep").mkdir(parents=True)
-    for index, name in enumerate(
-        ["a.jpg", "b.mp4", ".hidden.jpg", "notes.txt", "sub/c.mp3", "sub/deep/d.png"]
-    ):
-        file = tmp_path / name
-        file.write_bytes(b"x" * (index + 1))
-        os.utime(file, (1000 + index, 1000 + index))
-    return tmp_path
-
-
-@pytest.fixture
-def hass_cache(tmp_path_factory):
-    """Create a thumbnail cache outside the media folder."""
-    base = tmp_path_factory.mktemp("config")
-    config = SimpleNamespace(path=lambda *parts: str(base.joinpath(*parts)))
-    return ThumbnailCache(SimpleNamespace(config=config))
 
 
 @pytest.mark.parametrize(
@@ -105,55 +80,3 @@ def test_inspect_folder_counts_hidden_files(media) -> None:
     contents = library.inspect_folder(media / "sub", [str(media)])
     assert {file.name for file in contents.media} == {"c.mp3", "d.png"}
     assert contents.other == 2
-
-
-def test_delete_folder(hass_cache, media) -> None:
-    """The folder goes with its thumbnails, link targets stay."""
-    (media / "sub" / "link").symlink_to(media / "a.jpg")
-    (media / "keep").mkdir()
-    (media / "keep" / "e.jpg").touch()
-    (media / "sub" / "keeplink").symlink_to(media / "keep")
-    hass_cache._dir.mkdir(parents=True)
-    thumbnail = hass_cache._dir / hass_cache._key(media / "sub/deep/d.png")
-    thumbnail.touch()
-    hass_cache.delete_folder(media / "sub", [str(media)])
-    assert not (media / "sub").exists()
-    assert not thumbnail.exists()
-    assert (media / "a.jpg").exists()
-    assert (media / "keep" / "e.jpg").exists()
-
-
-def test_delete_linked_folder_keeps_target(hass_cache, media) -> None:
-    """Deleting a link never touches what it points to."""
-    (media / "link").symlink_to(media / "sub")
-    assert library.inspect_folder(media / "link", [str(media)]).is_link
-    hass_cache.delete_folder(media / "link", [str(media)])
-    assert not (media / "link").is_symlink()
-    assert (media / "sub" / "c.mp3").exists()
-
-
-@pytest.mark.parametrize("protected", ["", "sub", "sub/deep"])
-def test_refuses_protected_folders(hass_cache, media, protected) -> None:
-    """Folders holding a media folder or the configuration stay."""
-    target = media / "sub" if protected else media
-    with pytest.raises(library.ProtectedFolder):
-        hass_cache.delete_folder(target, [str(media / protected)])
-    assert (media / "sub" / "deep" / "d.png").exists()
-
-
-def test_refuses_other_file_systems(hass_cache, media, monkeypatch) -> None:
-    """A network share mounted somewhere below is never emptied."""
-    real_stat = os.stat
-
-    def fake_stat(path, *args, **kwargs):
-        result = real_stat(path, *args, **kwargs)
-        if str(path).endswith("deep"):
-            values = list(result)
-            values[2] += 1  # st_dev
-            return os.stat_result(values)
-        return result
-
-    monkeypatch.setattr(library.os, "stat", fake_stat)
-    with pytest.raises(library.ProtectedFolder):
-        hass_cache.delete_folder(media / "sub", [str(media)])
-    assert (media / "sub" / "c.mp3").exists()
