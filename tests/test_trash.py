@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import time
 
+from aiohttp import web
 import pytest
 
 from custom_components.media_explorer import library
@@ -19,6 +20,14 @@ from custom_components.media_explorer.api import (
 )
 from custom_components.media_explorer.const import DATA_CACHE, DATA_TRASH
 from custom_components.media_explorer.trash import TRASH_DIR, TRASH_MAX_AGE, Trash
+from homeassistant.components.media_player import BrowseError
+from homeassistant.components.media_source.const import DOMAIN
+from homeassistant.components.media_source.error import Unresolvable
+from homeassistant.components.media_source.local_source import (
+    LocalMediaView,
+    LocalSource,
+)
+from homeassistant.components.media_source.models import MediaSourceItem
 
 
 async def _trash(client):
@@ -264,7 +273,7 @@ def test_expires_after_a_while(run, media, root) -> None:
         info.write_text(json.dumps({**data, "deleted": time.time() - TRASH_MAX_AGE - 9}))
         await client.hass.data[DATA_TRASH].async_expire()
         assert await _trash(client) == [file]
-        assert not (media / TRASH_DIR / folder["id"]).exists()
+        assert not (media / TRASH_DIR / f".{folder['id']}").exists()
 
     run(test)
 
@@ -290,7 +299,7 @@ def test_ignores_damaged_items(run, media, root, info) -> None:
         (media / TRASH_DIR / f"{trash_id}.json").write_text(info)
         assert await _trash(client) == []
         await client.hass.data[DATA_TRASH].async_expire()
-        assert (media / TRASH_DIR / trash_id / "a.jpg").exists()
+        assert (media / TRASH_DIR / f".{trash_id}" / "a.jpg").exists()
         for bad in (trash_id, "../a", "", f"../{TRASH_DIR}/{trash_id}"):
             assert await client.call(ws_trash_restore, trash_id=bad) == "not_found"
             assert await client.call(ws_trash_delete, trash_id=bad) == "not_found"
@@ -314,7 +323,7 @@ def test_administrators_only(run, media, root) -> None:
         ):
             assert await client.call(command, **message) == "unauthorized"
         assert (media / "b.mp4").exists()
-        assert (media / TRASH_DIR / item["id"] / "a.jpg").exists()
+        assert (media / TRASH_DIR / f".{item['id']}" / "a.jpg").exists()
 
     run(test)
 
@@ -375,7 +384,7 @@ def test_refuses_mounts_of_the_same_drive(run, media, root, monkeypatch) -> None
             assert result == "protected_folder"
         await client.call(ws_delete, media_id=f"{root}/sub", folder=True)
         [item] = await _trash(client)
-        mounted = media / TRASH_DIR / item["id"] / "sub" / "deep"
+        mounted = media / TRASH_DIR / f".{item['id']}" / "sub" / "deep"
         with monkeypatch.context() as patch:
             patch.setattr(library, "_mount_points", lambda: [mounted])
             result = await client.call(ws_trash_delete, trash_id=item["id"])
@@ -390,3 +399,38 @@ def test_reads_mount_points(monkeypatch) -> None:
     line = "36 35 98:0 / /media/my\\040nas rw,noatime - ext4 /dev/sda rw\n"
     monkeypatch.setattr(Path, "read_text", lambda *_, **__: line)
     assert library._mount_points() == [Path("/media/my nas")]
+
+
+def test_core_media_source_refuses_the_trash(run, media, root) -> None:
+    """Users could otherwise browse and open deleted files with core's commands."""
+
+    async def test(client):
+        hass = client.hass
+        await client.call(ws_delete, media_id=f"{root}/a.jpg")
+        await client.call(ws_delete, media_id=f"{root}/sub", folder=True)
+        source = LocalSource(hass, DOMAIN, "", hass.config.media_dirs, "/media")
+        view = LocalMediaView(hass, source)
+
+        def item(path):
+            return MediaSourceItem(hass, DOMAIN, f"local/{path}", None)
+
+        # The checks below would pass for any path if these did not work
+        assert (await source.async_browse_media(item(""))).children
+        assert (await source.async_resolve_media(item("b.mp4"))).url
+        await view._validate_media_path("local", "b.mp4")
+
+        paths = [path for path in _tree(media) if path.startswith(TRASH_DIR)]
+        assert any(path.endswith("a.jpg") for path in paths)
+        assert any(path.endswith("sub/deep/d.png") for path in paths)
+        for path in (path for name in paths for path in (name, f"./{name}")):
+            with pytest.raises(BrowseError):
+                await source.async_browse_media(item(path))
+            with pytest.raises(Unresolvable):
+                await source.async_resolve_media(item(path))
+            with pytest.raises(web.HTTPBadRequest):
+                await view._validate_media_path("local", path)
+        # Should core ever allow the ~, hidden names still do not get listed
+        listing = source._browse_media("local", TRASH_DIR)
+        assert listing.children == []
+
+    run(test)

@@ -4,8 +4,13 @@ A trash sits on the same drive as the files in it, so deleting and restoring
 only rename. Nothing is ever copied between drives, where a failure halfway
 could lose files. Usually that is the top of the media folder:
 
-    .media_explorer_trash/<id>.json     where the item was, and since when
-    .media_explorer_trash/<id>/<name>   the item itself
+    .media_explorer~trash/<id>.json      where the item was, and since when
+    .media_explorer~trash/.<id>/<name>   the item itself
+
+Every user can open any path in a media folder with Home Assistant's own media
+commands, which only leave hidden names out of listings. They refuse paths with
+a "~" though, however someone got to know them. The dots and random IDs are the
+second line of defence.
 """
 
 import asyncio
@@ -40,7 +45,7 @@ from .thumbnails import ThumbnailCache
 
 _LOGGER = logging.getLogger(__name__)
 
-TRASH_DIR = ".media_explorer_trash"
+TRASH_DIR = ".media_explorer~trash"  # The ~ is what keeps other users out
 TRASH_MAX_AGE = 30 * 86400  # The panel's texts mention the 30 days
 VALID_ID = re.compile(r"[0-9a-f]{32}")
 
@@ -58,7 +63,7 @@ class TrashItem:
     @property
     def content(self) -> Path:
         """Return where the item is now."""
-        return self.base / TRASH_DIR / self.trash_id / Path(self.location).name
+        return self.base / TRASH_DIR / f".{self.trash_id}" / Path(self.location).name
 
 
 class Trash:
