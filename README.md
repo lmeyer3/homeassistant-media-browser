@@ -51,15 +51,30 @@ homeassistant:
 - "Include subfolders" shows at most the 5,000 newest files; starred ones are always among them.
 - Whether a video plays depends on your browser. H.265 recordings, for example, often do not, but still get a thumbnail.
 - Thumbnails are stored in `config/.cache/media_explorer`, up to about 500 MB. The limit is applied when Home Assistant starts. You can delete the folder at any time.
-- Deleting moves files and folders to a trash, from which administrators can restore them. After 30 days they are deleted for good; this is checked when Home Assistant starts and once a day. A folder goes with everything in it, including files Media Explorer does not show; the confirmation says how many. Restoring never overwrites: if the name is taken by now, the item stays in the trash.
-- The trash is a hidden folder named `.media_explorer_trash` in the media folder, or in the topmost folder of a drive mounted below it, so files never move between drives. Deleted files keep using disk space until they leave the trash.
+- Deleting moves files and folders to a trash, from which administrators can restore them. After 30 days they are deleted for good; this is checked when Home Assistant starts and once a day. A folder goes with everything in it, including files Media Explorer does not show; the confirmation says how many. Restoring never overwrites or merges: if the name is taken by now, you can restore under a new name, such as “photo (2).jpg”, or leave the item in the trash.
+- The trash is a hidden folder named `.media_explorer~trash` in the media folder, or in the topmost folder of a drive mounted below it, so files never move between drives. Deleted files keep using disk space until they leave the trash. If a drive is too full even to move something to the trash, Media Explorer asks whether to delete it without the trash.
+- Users who are not administrators cannot open deleted files through Home Assistant, neither here nor in the built-in media browser. This does not cover other ways to the drive, such as a network share, a DLNA server or a file manager. If a media folder is inside `config/www`, Home Assistant serves its files to anyone who knows the address, even without a login; deleted files then get a new, random address.
 - Media folders themselves, mounted drives and network shares cannot be deleted. Home Assistant needs write access to the media folder.
-- The last folder and the settings of each folder are remembered for your user, on all your devices. The text in "Filter by name" is not. A folder you have not changed yet looks like the one above it. If a folder is gone, the nearest one above it opens.
+- The last folder and the settings of each folder are remembered for your user, on all your devices. The text in "Filter by name" and the "New" filter are not. A folder you have not changed yet looks like the one above it. If a folder is gone, the nearest one above it opens.
 - Favourites are stored for your user, on all your devices. Pin a folder with the pin at the top right while it is open, and star a file in the viewer. The filter shows the starred files of the open folder; turn on "Include subfolders" to find those further down. If a pinned folder or starred file is moved or renamed, it has to be marked again.
 - The slideshow and "Play all on…" take the files in the order and with the filters you see; turn on "Include subfolders" to add those further down. The slideshow starts with the first file, or in the viewer with the open one. Videos and music play to their end, and it starts again after the last file. Space pauses it, Escape stops it. The interval is remembered like the other settings of a folder. iPhones show it without hiding the browser's own bars.
 - "Play all on…" shows media players that support queues, if the folder has videos or music. It replaces what is in the queue, with at most 200 files; pictures are left out.
 - Videos opened in the viewer continue where you stopped, for your user on all devices; "Start over" goes back to the beginning. A bar shows how far you got, and a check mark that you have seen the end (the last 5 %). The first 3 seconds, hover previews and playing on a media player do not count. This is remembered for the 5,000 videos you watched last, and forgotten when a file is changed, moved or renamed.
 - Like the built-in media browser, every logged-in user can see all media.
+
+## Removing
+
+Removing the integration does not touch the trash, but nothing deletes old files from it any more. So before you remove Media Explorer, open the trash, restore what you want to keep and choose **Empty trash**.
+
+If it is removed already, you can install it again: after the restart, everything older than 30 days is deleted for good and the rest is back in the trash. Or clear it by hand. In a terminal with access to your media folders, this lists every trash in `/media`; repeat it for your other media folders:
+
+```sh
+find /media -type d -name ".media_explorer~trash"
+```
+
+Each trash has one hidden folder per item with the deleted file or folder under its old name, and a `.json` file that says where it was. Move out what you want to keep, then delete the `.media_explorer~trash` folders.
+
+Media Explorer's own data can go too: `.cache/media_explorer`, `.storage/media_explorer.trash` and `.storage/media_explorer.users` in your `config` folder.
 
 ## Tests
 

@@ -140,6 +140,10 @@ const STRINGS = {
     deleteHint: "It can be restored from the trash for 30 days.",
     deleted: "“{0}” was moved to the trash.",
     deletedMany: "{0} items were moved to the trash.",
+    deletedForever: "“{0}” was deleted forever.",
+    deletedForeverMany: "{0} items were deleted forever.",
+    driveFull: "The drive is too full for the trash.",
+    driveFullHint: "You can cancel and empty the trash first, or delete without the trash.",
     undo: "Undo",
     trash: "Trash",
     trashEmpty: "The trash is empty.",
@@ -150,6 +154,11 @@ const STRINGS = {
     restoredMany: "{0} items were restored.",
     restoreFailed: "Could not restore {0}: {1}",
     nameTaken: "something with this name is there already",
+    nameTakenOne: "There is already something named “{0}”",
+    nameTakenMany: "{0} names are already taken",
+    nameTakenHint: "What is there now stays as it is. You can restore under a new name, such as “{0}”.",
+    restoreNewName: "Restore under a new name",
+    parentTaken: "there is a file where its folder was",
     trashGone: "it is no longer in the trash",
     purge: "Delete forever",
     purgeOne: "Delete “{0}” forever?",
@@ -244,6 +253,10 @@ const STRINGS = {
     deleteHint: "Du kannst das 30 Tage lang im Papierkorb rückgängig machen.",
     deleted: "„{0}“ wurde in den Papierkorb verschoben.",
     deletedMany: "{0} Elemente wurden in den Papierkorb verschoben.",
+    deletedForever: "„{0}“ wurde endgültig gelöscht.",
+    deletedForeverMany: "{0} Elemente wurden endgültig gelöscht.",
+    driveFull: "Das Laufwerk ist zu voll für den Papierkorb.",
+    driveFullHint: "Du kannst abbrechen und zuerst den Papierkorb leeren, oder ohne Papierkorb löschen.",
     undo: "Rückgängig",
     trash: "Papierkorb",
     trashEmpty: "Der Papierkorb ist leer.",
@@ -253,7 +266,12 @@ const STRINGS = {
     restored: "„{0}“ wurde wiederhergestellt.",
     restoredMany: "{0} Elemente wurden wiederhergestellt.",
     restoreFailed: "{0} konnte nicht wiederhergestellt werden: {1}",
-    nameTaken: "Dort gibt es schon etwas mit diesem Namen",
+    nameTaken: "dort gibt es schon etwas mit diesem Namen",
+    nameTakenOne: "Es gibt dort schon etwas mit dem Namen „{0}“",
+    nameTakenMany: "{0} Namen sind schon vergeben",
+    nameTakenHint: "Was jetzt dort ist, bleibt unverändert. Du kannst unter einem neuen Namen wiederherstellen, zum Beispiel „{0}“.",
+    restoreNewName: "Unter neuem Namen wiederherstellen",
+    parentTaken: "wo der Ordner war, ist jetzt eine Datei",
     trashGone: "nicht mehr im Papierkorb",
     purge: "Endgültig löschen",
     purgeOne: "„{0}“ endgültig löschen?",
@@ -725,7 +743,9 @@ class MediaExplorerPanel extends HTMLElement {
         className: "text-button filter",
         title: this.t("onlyNew"),
         onclick: () => {
-          this.savePrefs({ only_new: !this.prefs.only_new });
+          // Not remembered: soon nothing is new, and the folder would look empty
+          this.prefs.only_new = !this.prefs.only_new;
+          this.render();
         },
       },
       this.t("new"),
@@ -876,7 +896,7 @@ class MediaExplorerPanel extends HTMLElement {
       const saved = folders[this.settingsId(above)] || {};
       for (const key of Object.keys(DEFAULTS)) this.prefs[key] = saved[key] ?? this.prefs[key];
     }
-    Object.assign(this.prefs, folders[this.settingsId(id)]);
+    Object.assign(this.prefs, folders[this.settingsId(id)], { only_new: false });
     this.tileInput.value = this.prefs.tile;
     this.style.setProperty("--tile", `${this.prefs.tile}px`);
     this.recursiveInput.checked = this.prefs.recursive;
@@ -1420,7 +1440,8 @@ class MediaExplorerPanel extends HTMLElement {
     this.shadowRoot.append(this.confirmDialog);
   }
 
-  confirm(title, text, action) {
+  confirm(title, text, action, danger = true) {
+    this.confirmButton.classList.toggle("danger", danger);
     this.confirmTitle.textContent = title;
     this.confirmText.textContent = text;
     this.confirmButton.textContent = action;
@@ -1431,22 +1452,23 @@ class MediaExplorerPanel extends HTMLElement {
     });
   }
 
-  confirmDelete(items, folders) {
+  /** With forever it asks about items that the trash has no space for. */
+  confirmDelete(items, folders, forever = false) {
     const number = (value) => value.toLocaleString(this.locale);
     const [first] = items;
-    const title =
-      items.length === 1
-        ? this.t(first.type === "folder" ? "deleteFolder" : "deleteOne", first.title)
-        : this.t(folders.length ? "deleteMixed" : "deleteMany", number(items.length));
-    const text = [];
+    let title;
+    if (forever) title = items.length === 1 ? this.t("purgeOne", first.title) : this.t("purgeMany", number(items.length));
+    else if (items.length === 1) title = this.t(first.type === "folder" ? "deleteFolder" : "deleteOne", first.title);
+    else title = this.t(folders.length ? "deleteMixed" : "deleteMany", number(items.length));
+    const text = forever ? [this.t("driveFull"), this.t("driveFullHint")] : [];
     const files = folders.reduce((sum, { info }) => sum + info.files, 0);
     const other = folders.reduce((sum, { info }) => sum + info.other, 0);
     if (files) text.push(this.t("folderFiles", number(files)));
     else if (items.length === 1 && folders.length && !folders[0].info.is_link) text.push(this.t("folderEmpty"));
     if (other) text.push(this.t("folderOther", number(other)));
     for (const { item, info } of folders) if (info.is_link) text.push(this.t("folderLink", item.title));
-    text.push(this.t("deleteHint"));
-    return this.confirm(title, text.join("\n"), this.t("delete"));
+    text.push(this.t(forever ? "purgeHint" : "deleteHint"));
+    return this.confirm(title, text.join("\n"), this.t(forever ? "purge" : "delete"));
   }
 
   /** Asks, deletes, and returns an error text if something is left over. */
@@ -1478,14 +1500,25 @@ class MediaExplorerPanel extends HTMLElement {
     const gone = new Set();
     const failed = [];
     const trashed = [];
-    for (const item of items) {
+    const noSpace = [];
+    const purged = [];
+    const remove = async (type, item) => {
       try {
-        const { trash_id: id } = await this._hass.callWS({ type: "media_explorer/delete", media_id: item.id, folder: item.type === "folder" });
+        const { trash_id: id } = await this._hass.callWS({ type, media_id: item.id, folder: item.type === "folder" });
         gone.add(item.id);
-        trashed.push({ id, title: item.title, mediaId: item.id });
+        if (id) trashed.push({ id, title: item.title, type: item.type, mediaId: item.id });
+        else purged.push(item);
       } catch (err) {
         if (err.code === "not_found") gone.add(item.id); // Someone else was faster
+        else if (err.code === "no_space") noSpace.push(item);
         else failed.push({ item, message: this.deleteError(err) });
+      }
+    };
+    for (const item of items) await remove("media_explorer/delete", item);
+    if (noSpace.length && this.isConnected && this.currentId === currentId) {
+      const left = folders.filter(({ item }) => noSpace.includes(item));
+      if (await this.confirmDelete(noSpace, left, true)) {
+        for (const item of noSpace) await remove("media_explorer/delete_forever", item);
       }
     }
     this.deleting = false;
@@ -1498,6 +1531,9 @@ class MediaExplorerPanel extends HTMLElement {
             ? this.t("deleted", trashed[0].title)
             : this.t("deletedMany", trashed.length.toLocaleString(this.locale));
         this.showToast(text, this.t("undo"), () => this.undoDelete(trashed));
+      } else if (purged.length) {
+        const count = purged.length.toLocaleString(this.locale);
+        this.showToast(purged.length === 1 ? this.t("deletedForever", purged[0].title) : this.t("deletedForeverMany", count));
       }
     }
     if (!failed.length) return undefined;
@@ -1508,7 +1544,7 @@ class MediaExplorerPanel extends HTMLElement {
   }
 
   deleteError(err) {
-    const key = { protected_folder: "protectedFolder", already_exists: "nameTaken" }[err.code];
+    const key = { protected_folder: "protectedFolder", already_exists: "nameTaken", parent_taken: "parentTaken" }[err.code];
     return key ? this.t(key) : err.message || err.code || String(err);
   }
 
@@ -1578,18 +1614,32 @@ class MediaExplorerPanel extends HTMLElement {
   /** Puts items back where they were, and says how that went. */
   async restoreItems(items) {
     const failed = [];
-    for (const item of items) {
+    const taken = [];
+    const restored = [];
+    const restore = async (item, newName) => {
       try {
-        await this._hass.callWS({ type: "media_explorer/trash/restore", trash_id: item.id });
+        const { name } = await this._hass.callWS({ type: "media_explorer/trash/restore", trash_id: item.id, new_name: newName });
+        restored.push(name);
       } catch (err) {
-        failed.push(this.t("restoreFailed", item.title, err.code === "not_found" ? this.t("trashGone") : this.deleteError(err)));
+        if (err.code === "already_exists") taken.push(item);
+        else failed.push(this.t("restoreFailed", item.title, err.code === "not_found" ? this.t("trashGone") : this.deleteError(err)));
+      }
+    };
+    for (const item of items) await restore(item, false);
+    if (taken.length && this.isConnected) {
+      const [{ title, type }] = taken;
+      const dot = type === "folder" ? -1 : title.lastIndexOf(".");
+      const example = dot > 0 ? `${title.slice(0, dot)} (2)${title.slice(dot)}` : `${title} (2)`;
+      const question = taken.length === 1 ? this.t("nameTakenOne", title) : this.t("nameTakenMany", taken.length.toLocaleString(this.locale));
+      if (await this.confirm(question, this.t("nameTakenHint", example), this.t("restoreNewName"), false)) {
+        for (const item of taken) await restore(item, true);
       }
     }
-    if (this.isConnected && failed.length < items.length) await this.load(this.currentId, this.loaded);
+    if (this.isConnected && restored.length) await this.load(this.currentId, this.loaded);
     if (!this.isConnected) return;
     if (failed.length) this.showToast(failed.join("\n"));
-    else if (items.length === 1) this.showToast(this.t("restored", items[0].title));
-    else this.showToast(this.t("restoredMany", items.length.toLocaleString(this.locale)));
+    else if (restored.length === 1) this.showToast(this.t("restored", restored[0]));
+    else if (restored.length) this.showToast(this.t("restoredMany", restored.length.toLocaleString(this.locale)));
   }
 
   buildTrash() {

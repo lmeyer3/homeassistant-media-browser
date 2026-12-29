@@ -1,5 +1,6 @@
 """WebSocket commands and HTTP view used by the panel."""
 
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -27,7 +28,7 @@ from .library import (
     parse_id,
 )
 from .thumbnails import ThumbnailCache
-from .trash import Trash
+from .trash import NoSpace, ParentTaken, Trash
 from .user_data import TooManyFavourites, UserData
 
 URL_EXPIRY = timedelta(hours=24)
@@ -217,7 +218,6 @@ def ws_set_last(
             vol.Optional("interval"): vol.All(int, vol.In((3, 5, 10, 30, 60))),
             vol.Optional("tile"): vol.All(int, vol.Range(min=120, max=400)),
             vol.Optional("kind"): vol.In(("all", "image", "video", "audio")),
-            vol.Optional("only_new"): bool,
             vol.Optional("only_starred"): bool,
             vol.Optional("recursive"): bool,
         },
@@ -360,6 +360,10 @@ def _send_delete_error(
         code, text = "protected_folder", "This folder is protected"
     elif isinstance(err, (FileNotFoundError, NotADirectoryError)):
         code, text = websocket_api.ERR_NOT_FOUND, "File or folder does not exist"
+    elif isinstance(err, NoSpace):
+        code, text = "no_space", "The drive is too full for the trash"
+    elif isinstance(err, ParentTaken):
+        code, text = "parent_taken", "There is a file where its folder was"
     elif isinstance(err, FileExistsError):
         code, text = "already_exists", "The name is taken"
     else:
@@ -394,13 +398,15 @@ async def ws_folder_info(
     )
 
 
+DELETE_SCHEMA = {
+    vol.Required("media_id"): str,
+    # Explicit, so that deleting a file can never take a folder along
+    vol.Optional("folder", default=False): bool,
+}
+
+
 @websocket_api.websocket_command(
-    {
-        vol.Required("type"): f"{DOMAIN}/delete",
-        vol.Required("media_id"): str,
-        # Explicit, so that deleting a file can never take a folder along
-        vol.Optional("folder", default=False): bool,
-    }
+    {vol.Required("type"): f"{DOMAIN}/delete", **DELETE_SCHEMA}
 )
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -411,16 +417,42 @@ async def ws_delete(
 ) -> None:
     """Move a local media file, or a folder with its contents, to the trash."""
     trash: Trash = hass.data[DATA_TRASH]
+    await _async_delete(connection, msg, trash.async_delete)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/delete_forever", **DELETE_SCHEMA}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_delete_forever(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Delete without the trash, which the panel offers if the drive is full.
+
+    A command of its own, so that ws_delete never does this by itself.
+    """
+    trash: Trash = hass.data[DATA_TRASH]
+    await _async_delete(connection, msg, trash.async_delete_forever)
+
+
+async def _async_delete(
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    delete: Callable[[str, bool], Awaitable[str | None]],
+) -> None:
+    # Media folders may hold other files, which the panel never shows
+    name = msg["media_id"].rpartition("/")[2]
+    if not msg["folder"] and media_type(name) is None:
+        connection.send_error(
+            msg["id"], websocket_api.ERR_NOT_SUPPORTED, "Not a media file"
+        )
+        return
     try:
-        # Media folders may hold other files, which the panel never shows
-        name = msg["media_id"].rpartition("/")[2]
-        if not msg["folder"] and media_type(name) is None:
-            connection.send_error(
-                msg["id"], websocket_api.ERR_NOT_SUPPORTED, "Not a media file"
-            )
-            return
-        trash_id = await trash.async_delete(msg["media_id"], msg["folder"])
-    except (InvalidMediaId, ProtectedFolder, OSError) as err:
+        trash_id = await delete(msg["media_id"], msg["folder"])
+    except (InvalidMediaId, NoSpace, ProtectedFolder, OSError) as err:
         _send_delete_error(connection, msg["id"], err)
     else:
         connection.send_result(msg["id"], {"trash_id": trash_id})
@@ -440,7 +472,12 @@ async def ws_trash_list(
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): f"{DOMAIN}/trash/restore", vol.Required("trash_id"): str}
+    {
+        vol.Required("type"): f"{DOMAIN}/trash/restore",
+        vol.Required("trash_id"): str,
+        # If the name is taken: pick a free one instead of reporting that
+        vol.Optional("new_name", default=False): bool,
+    }
 )
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -452,11 +489,11 @@ async def ws_trash_restore(
     """Put a deleted file or folder back where it was."""
     trash: Trash = hass.data[DATA_TRASH]
     try:
-        await trash.async_restore(msg["trash_id"])
-    except OSError as err:
+        name = await trash.async_restore(msg["trash_id"], msg["new_name"])
+    except (ParentTaken, OSError) as err:
         _send_delete_error(connection, msg["id"], err)
     else:
-        connection.send_result(msg["id"])
+        connection.send_result(msg["id"], {"name": name})
 
 
 @websocket_api.websocket_command(

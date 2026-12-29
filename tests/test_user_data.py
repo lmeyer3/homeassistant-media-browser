@@ -117,7 +117,7 @@ def test_remembers_settings_of_each_folder(run, root) -> None:
         for media_id, settings in (
             (root, {"sort": "name", "descending": False}),
             (sub, {"view": "list", "tile": 300}),
-            (sub, {"kind": "video", "only_new": True, "recursive": True}),
+            (sub, {"kind": "video", "only_starred": True, "recursive": True}),
             (sub, {"tile": 120, "interval": 10}),
         ):
             await client.call(ws_set_folder, media_id=media_id, settings=settings)
@@ -129,7 +129,7 @@ def test_remembers_settings_of_each_folder(run, root) -> None:
                 "tile": 120,
                 "interval": 10,
                 "kind": "video",
-                "only_new": True,
+                "only_starred": True,
                 "recursive": True,
             },
         }
@@ -157,6 +157,7 @@ def test_limits_remembered_folders(run, monkeypatch) -> None:
         {"tile": 10**9},
         {"interval": 0},
         {"kind": 1},
+        {"only_new": True},
         {"other": 1},
         {"view": None},
     ],

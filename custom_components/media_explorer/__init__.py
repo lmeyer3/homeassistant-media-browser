@@ -16,6 +16,7 @@ from .api import (
     ThumbnailView,
     ws_browse,
     ws_delete,
+    ws_delete_forever,
     ws_folder_info,
     ws_pin,
     ws_resolve,
@@ -46,6 +47,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.http.register_view(ThumbnailView(hass, cache))
     websocket_api.async_register_command(hass, ws_browse)
     websocket_api.async_register_command(hass, ws_delete)
+    websocket_api.async_register_command(hass, ws_delete_forever)
     websocket_api.async_register_command(hass, ws_folder_info)
     websocket_api.async_register_command(hass, ws_pin)
     websocket_api.async_register_command(hass, ws_resolve)
