@@ -50,6 +50,7 @@ class Client:
             user=self.user,
             send_result=lambda _, result=None: answer.set_result(result),
             send_error=lambda _, code, text: answer.set_result(code),
+            async_handle_exception=lambda _, err: answer.set_exception(err),
         )
         schema = command._ws_schema
         message = {"id": 1, "type": command._ws_command, **message}

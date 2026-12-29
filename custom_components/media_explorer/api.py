@@ -112,7 +112,10 @@ async def ws_browse(
 
 async def _async_is_media_file(hass: HomeAssistant, media_id: str) -> bool:
     media_dirs = hass.config.media_dirs
-    dir_id, location = parse_id(media_dirs, media_id)
+    try:
+        dir_id, location = parse_id(media_dirs, media_id)
+    except InvalidMediaId:  # The top level, if the only media folder is missing
+        return False
     path = Path(media_dirs[dir_id], location)
     return await hass.async_add_executor_job(is_media_file, path)
 

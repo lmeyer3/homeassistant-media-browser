@@ -102,3 +102,14 @@ def test_linked_file_is_never_cut_off(run, root, monkeypatch) -> None:
         assert await titles(file=f"{root}/.hidden.jpg") == ["d.png", "c.mp3"]
 
     run(test)
+
+
+def test_only_media_folder_is_missing(run, media, root) -> None:
+    """The panel then shows the top level, for which it needs this answer."""
+
+    async def test(client):
+        client.hass.config.media_dirs = {"local": str(media / "offline")}
+        for media_id in (LOCAL_PREFIX, f"{LOCAL_PREFIX}/", root, f"{root}/a.jpg"):
+            assert await client.call(ws_browse, media_id=media_id) == "not_found"
+
+    run(test)
