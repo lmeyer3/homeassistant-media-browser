@@ -3,11 +3,12 @@
 Everything here does blocking I/O and must run in the executor.
 """
 
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Container, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 import mimetypes
 import os
 from pathlib import Path
+import re
 from typing import Any
 
 from homeassistant.util import raise_if_invalid_path
@@ -47,6 +48,12 @@ def parse_id(media_dirs: Mapping[str, str], media_id: str) -> tuple[str, str]:
     dir_id, _, location = media_id[len(LOCAL_PREFIX) + 1 :].partition("/")
     if dir_id not in media_dirs:
         raise InvalidMediaId("Unknown media folder")
+    check_location(location)
+    return dir_id, location
+
+
+def check_location(location: str) -> None:
+    """Raise if a relative path leaves its media folder or is hidden."""
     try:
         raise_if_invalid_path(location)
     except ValueError as err:
@@ -56,7 +63,6 @@ def parse_id(media_dirs: Mapping[str, str], media_id: str) -> tuple[str, str]:
         part.startswith(".") for part in location.split("/")
     ):
         raise InvalidMediaId("Invalid path")
-    return dir_id, location
 
 
 def media_type(name: str) -> tuple[str, str] | None:
@@ -96,8 +102,18 @@ def list_folder(path: Path, media_id: str) -> list[dict[str, Any]]:
     return [item for item, _ in _scan(str(path), media_id.rstrip("/"))]
 
 
-def list_recursive(path: Path, media_id: str) -> tuple[list[dict[str, Any]], bool]:
-    """List all files below a folder, and if older ones had to be left out."""
+def missing_folders(folders: Mapping[str, Path]) -> set[str]:
+    """Return the IDs of the folders that do not exist."""
+    return {media_id for media_id, path in folders.items() if not path.is_dir()}
+
+
+def list_recursive(
+    path: Path, media_id: str, keep: Container[str] = ()
+) -> tuple[list[dict[str, Any]], bool]:
+    """List all files below a folder, and if older ones had to be left out.
+
+    Files with an ID in keep are never left out.
+    """
     items: list[dict[str, Any]] = []
     root = media_id.rstrip("/")
     pending = [(str(path), root)]
@@ -121,8 +137,22 @@ def list_recursive(path: Path, media_id: str) -> tuple[list[dict[str, Any]], boo
                 raise
     if len(items) <= MAX_RECURSIVE_ITEMS:
         return items, False
-    items.sort(key=lambda item: item["mtime"], reverse=True)
+    items.sort(key=lambda item: (item["id"] in keep, item["mtime"]), reverse=True)
     return items[:MAX_RECURSIVE_ITEMS], True
+
+
+def _mount_points() -> list[Path]:
+    """Return where drives and shares are mounted, as far as the system tells."""
+    try:
+        text = Path("/proc/self/mountinfo").read_text(errors="surrogateescape")
+    except OSError:  # Not Linux
+        return []
+    return [
+        # Spaces and the like are written as octal numbers
+        Path(re.sub(r"\\([0-7]{3})", lambda code: chr(int(code[1], 8)), fields[4]))
+        for line in text.splitlines()
+        if len(fields := line.split(" ")) > 4
+    ]
 
 
 def inspect_folder(path: Path, protected: Iterable[str]) -> FolderContents:
@@ -137,6 +167,9 @@ def inspect_folder(path: Path, protected: Iterable[str]) -> FolderContents:
         return FolderContents(is_link=True)  # Only the link would go
     real = path.resolve()
     if any(Path(other).resolve().is_relative_to(real) for other in protected):
+        raise ProtectedFolder
+    # A folder of the same drive can be mounted too, which st_dev does not show
+    if any(mount.is_relative_to(real) for mount in _mount_points()):
         raise ProtectedFolder
     device = path.parent.stat().st_dev
 
